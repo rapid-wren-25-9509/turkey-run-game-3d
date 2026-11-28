@@ -78,7 +78,7 @@ export function autopilot(state, horizon) {
 export function stageShot(name, world) {
   const state = world.state;
   world.reset();
-  if (name !== 'play' && name !== 'end') {
+  if (name !== 'play' && name !== 'end' && name !== 'win') {
     for (let index = 0; index < START_SECONDS / STEP; index += 1) {
       world.step(STEP, { direction: 0, jump: false, duck: false }, true);
     }
