@@ -94,13 +94,13 @@ export function stageShot(name, world) {
     // Dress the frame with the game's own calls: an oven and a knife ahead, a
     // corn in the turkey's lane, the farmer close behind, a gold burst.
     const sideLane = state.lane === 0 ? 2 : 0;
-    world.placeEntity(KIND_OVEN, sideLane, 17);
-    world.placeEntity(KIND_KNIFE_LOW, 1, 12);
-    world.placeEntity(KIND_CORN, state.lane, 7);
+    world.placeEntity(KIND_OVEN, sideLane, 14);
+    world.placeEntity(KIND_KNIFE_LOW, 1, 10);
+    world.placeEntity(KIND_CORN, state.lane, 6);
     state.farmerGap = 5.2;
     state.combo = Math.max(state.combo, 3);
     state.comboTimer = 2.5;
-    world.burst(LANES[state.lane], 1.1, -state.distance - 7, 0xf2c94c, 20, 2.6);
+    world.burst(LANES[state.lane], 1.1, -state.distance - 6, 0xf2c94c, 20, 2.6);
     world.burst(state.x, 0.2, -state.distance, 0xc9a86a, 8, 1.4);
     state.callout = 'CLOSE CALL! x3';
     state.calloutUntil = state.elapsed + 30;

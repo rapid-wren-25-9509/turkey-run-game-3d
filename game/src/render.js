@@ -43,20 +43,20 @@ function groundTexture() {
   canvas.width = 256;
   canvas.height = 256;
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#6f9e4a';
+  ctx.fillStyle = '#7aa854';
   ctx.fillRect(0, 0, 256, 256);
   // Grass speckles.
   for (let i = 0; i < 900; i += 1) {
-    ctx.fillStyle = ['#5d8a3c', '#7fae55', '#679548', '#86b25e'][i % 4];
+    ctx.fillStyle = ['#6b9a44', '#8ab860', '#74a854', '#96c06a'][i % 4];
     ctx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
   }
   // The dirt track down the middle (the lanes live here).
-  ctx.fillStyle = '#9a7b4f';
+  ctx.fillStyle = '#a8875a';
   ctx.fillRect(88, 0, 80, 256);
-  ctx.fillStyle = '#8a6b46';
+  ctx.fillStyle = '#96784e';
   ctx.fillRect(96, 0, 64, 256);
   for (let i = 0; i < 260; i += 1) {
-    ctx.fillStyle = ['#7a5f3d', '#a5855c', '#6b5238'][i % 3];
+    ctx.fillStyle = ['#86684a', '#b08f66', '#77593e'][i % 3];
     ctx.fillRect(92 + Math.random() * 72, Math.random() * 256, 3, 2);
   }
   // Lane dashes.
@@ -628,7 +628,7 @@ export function createRenderer(canvas) {
       const row = goalRows[i];
       const goal = goals[i];
       setText(row.check, goal.done ? '✓' : '○');
-      setText(row.progress, `${goal.progress}/${goal.target}`);
+      setText(row.progress, `${Math.min(goal.progress, goal.target)}/${goal.target}`);
       setClass(row.li, 'done', goal.done);
     }
     // Big centre callout, re-triggered when it changes.
@@ -718,10 +718,11 @@ export function createRenderer(canvas) {
 
     // Farmer: chases behind, lunges when close. The gameplay gap (up to 16 m)
     // is compressed for the camera so the farmer is always visible looming at
-    // the bottom of the frame; the HUD shows the true distance.
+    // the bottom of the frame; the HUD shows the true distance. He runs a step
+    // to the turkey's left so the turkey stays in full view.
     const visualGap = 2.2 + (state.farmerGap - FARMER.catchGap) * 0.22;
     const farmerZ = turkeyZ + visualGap;
-    farmer.position.set(state.x * 0.7, 0, farmerZ);
+    farmer.position.set(state.x * 0.7 - 1.3, 0, farmerZ);
     const fPhase = state.elapsed * 11;
     const fd = farmer.userData;
     const lunging = state.farmerGap < 6;
