@@ -12,7 +12,7 @@ import { createRandom } from './random.js';
 import { createWorld, EVENT_CORN, EVENT_HIT, EVENT_LAND, EVENT_LUNGE, EVENT_OVER, EVENT_PIE, EVENT_WIN } from './world.js';
 import { ACTION_CONFIRM, ACTION_DUCK, ACTION_JUMP, ACTION_PAUSE, createInput } from './input.js';
 import { createAudio } from './audio.js';
-import { createRenderer, SCREEN_OVER, SCREEN_PAUSED, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
+import { createRenderer, SCREEN_OVER, SCREEN_PAUSED, SCREEN_PLAY, SCREEN_TITLE, computeGrade } from './render.js';
 import { autopilot, stageShot } from './shots.js';
 
 /** The longest frame the loop catches up on; a longer stall (a hidden tab) is dropped, not replayed. */
@@ -50,7 +50,7 @@ function runShot(name) {
   const scene = stageShot(name, world);
   let painted = 0;
   function paint() {
-    renderer.draw(world.state, scene.screen, scene.best, world.goals(), performance.now() / 1000);
+    renderer.draw(world.state, scene.screen, scene.best, world.goals(), performance.now() / 1000, world.runLog());
     painted += 1;
     if (painted < 3) requestAnimationFrame(paint);
     else window.__shotReady = true;
@@ -72,6 +72,7 @@ function runSelftest() {
     `SELFTEST distance=${Math.floor(state.distance)} score=${Math.floor(state.score)}`,
     `lives=${state.lives} corn=${state.cornCollected} pie=${state.pieCollected}`,
     `over=${state.over} won=${state.won} events=${events}`,
+    `grade=${computeGrade(state, world.goals().filter((g) => g.done).length).letter} closeCalls=${state.closeCalls} log=${state.logCount} chase=${state.chaseCount}`,
     `entities=${state.entities.filter((e) => e.active).length}`,
   ].join(' | ');
   const div = document.createElement('div');
@@ -79,7 +80,7 @@ function runSelftest() {
   div.textContent = report;
   document.body.appendChild(div);
   // Also render one frame so a screenshot shows the 3D scene.
-  renderer.draw(state, state.over ? SCREEN_OVER : SCREEN_PLAY, 0, world.goals(), performance.now() / 1000);
+  renderer.draw(state, state.over ? SCREEN_OVER : SCREEN_PLAY, 0, world.goals(), performance.now() / 1000, world.runLog());
   window.__shotReady = true;
   console.log(report);
 }
@@ -107,6 +108,7 @@ function runGame() {
 
   function endGame() {
     screen = SCREEN_OVER;
+    world.state.newBest = world.state.score > best;
     if (world.state.score > best) {
       best = world.state.score;
       saveBest(best);
@@ -172,7 +174,7 @@ function runGame() {
       accumulator = 0;
     }
     audio.setWind(screen === SCREEN_PLAY ? world.state.speed / 23 : 0);
-    renderer.draw(world.state, screen, best, world.goals(), now / 1000);
+    renderer.draw(world.state, screen, best, world.goals(), now / 1000, world.runLog());
   }
 
   // Wire the on-screen buttons.
@@ -188,6 +190,7 @@ function runGame() {
   wire('btn-resume', () => { screen = SCREEN_PLAY; announce('Playing.'); });
   wire('btn-restart', startGame);
   wire('btn-restart-pause', startGame);
+  wire('btn-menu', () => { world.reset(); screen = SCREEN_TITLE; announce('Title screen. Press Space or click to start.'); });
   wire('btn-left', () => input.queueLane(-1));
   wire('btn-right', () => input.queueLane(1));
   wire('btn-jump', () => input.queueJump());

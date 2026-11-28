@@ -136,7 +136,40 @@
   .bigbtn { pointer-events: auto; margin-top: 14px; background: var(--amber); border: none; color: #1a1408; font-weight: 900; font-size: 17px; letter-spacing: 0.06em; border-radius: 6px; padding: 12px 26px; cursor: pointer; }
   .bigbtn:hover { background: var(--orange); color: var(--cream); }
   .ghostbtn { pointer-events: auto; margin-top: 14px; margin-left: 8px; background: transparent; border: 1px solid var(--border); color: var(--text); font-weight: 700; font-size: 15px; border-radius: 6px; padding: 11px 18px; cursor: pointer; }
-  #over-goals { font-size: 13px; color: var(--muted); letter-spacing: 0.06em; }
+  /* Rich end screen: grade medal, stats, chase graph, run log */
+  .over-card { width: min(1020px, 94vw); max-height: 94vh; overflow-y: auto; text-align: left; padding: 20px 26px; }
+  .over-head { display: flex; align-items: flex-start; gap: 18px; }
+  .over-head .titles { flex: 1; }
+  .over-head h1 { font-size: 40px; text-align: left; }
+  .over-head h2 { text-align: left; }
+  .grade-medal { flex: none; width: 96px; text-align: center; }
+  .grade-medal .medal { width: 84px; height: 84px; margin: 0 auto; border-radius: 50%; border: 3px solid var(--amber); background: rgba(242,169,59,0.15); display: flex; align-items: center; justify-content: center; font-size: 46px; font-weight: 900; color: var(--amber); }
+  .grade-medal .medal.s { border-color: #ffd94d; color: #ffd94d; background: rgba(255,217,77,0.18); }
+  .grade-medal .medal.a { border-color: var(--green); color: var(--green); background: rgba(127,176,105,0.15); }
+  .grade-medal .medal.b { border-color: var(--amber); color: var(--amber); background: rgba(242,169,59,0.15); }
+  .grade-medal .medal.c { border-color: var(--red); color: var(--red); background: rgba(229,83,75,0.15); }
+  .grade-medal .grade-label { font-size: 10px; letter-spacing: 0.1em; color: var(--muted); font-weight: 700; margin-top: 5px; text-transform: uppercase; }
+  .over-score-line { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin: 10px 0 4px; font-size: 15px; }
+  .over-score-line .score { font-size: 24px; font-weight: 800; color: var(--amber); font-variant-numeric: tabular-nums; }
+  .over-score-line .best { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .stamp { display: inline-block; font-size: 11px; font-weight: 900; letter-spacing: 0.12em; color: var(--red); border: 2px solid var(--red); border-radius: 4px; padding: 2px 7px; transform: rotate(-4deg); }
+  .stamp.hidden { display: none; }
+  .over-cols { display: grid; grid-template-columns: 1fr 1.15fr; gap: 20px; margin-top: 12px; }
+  .over-col h3 { margin: 0 0 8px; font-size: 11px; letter-spacing: 0.16em; color: var(--muted); text-transform: uppercase; }
+  .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 16px; }
+  .stat { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; padding: 3px 0; border-bottom: 1px dashed rgba(201,168,106,0.25); }
+  .stat .k { color: var(--muted); }
+  .stat .v { color: var(--cream); font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .stat .v .lost { opacity: 0.25; filter: grayscale(1); }
+  #over-graph { width: 100%; height: 132px; display: block; background: rgba(0,0,0,0.25); border: 1px solid var(--border-dim); border-radius: 4px; }
+  .graph-note { font-size: 11px; color: var(--muted); margin-top: 4px; }
+  .graph-note b.turkey { color: var(--amber); }
+  .graph-note b.farmer { color: var(--red); }
+  #over-log { list-style: none; margin: 8px 0 0; padding: 0; }
+  #over-log li { font-size: 12px; padding: 3px 0; border-bottom: 1px dashed rgba(201,168,106,0.25); color: var(--text); }
+  #over-log li .dist { color: var(--amber); font-weight: 700; font-variant-numeric: tabular-nums; margin-right: 6px; }
+  .over-actions { display: flex; gap: 8px; margin-top: 16px; }
+  .over-actions .bigbtn, .over-actions .ghostbtn { margin-top: 0; }
 </style>
 <script type="importmap">
 { "imports": { "three": "./vendor/three.module.min.js" } }
@@ -281,12 +314,40 @@
 
 <!-- End screen (caught or escaped) -->
 <div class="screen hidden" id="screen-over">
-  <div class="screen-card">
-    <h1 id="over-title">CAUGHT!</h1>
-    <h2 id="over-reason">The farmer caught the turkey.</h2>
-    <p><span id="over-score">SCORE 0</span> &nbsp;·&nbsp; <span id="over-best">BEST 0</span></p>
-    <p id="over-goals"></p>
-    <button class="bigbtn" id="btn-restart" type="button">RUN AGAIN</button>
+  <div class="screen-card over-card">
+    <div class="over-head">
+      <div class="titles">
+        <h1 id="over-title">CAUGHT!</h1>
+        <h2 id="over-reason">The farmer caught the turkey.</h2>
+      </div>
+      <div class="grade-medal">
+        <div class="medal c" id="over-grade">C</div>
+        <div class="grade-label" id="over-grade-label">DINNER IS SERVED</div>
+      </div>
+    </div>
+    <div class="over-score-line">
+      <span class="score" id="over-score">SCORE 0</span>
+      <span class="best" id="over-best">BEST 0</span>
+      <span class="stamp hidden" id="over-stamp">★ NEW BEST</span>
+      <span class="best" id="over-time">TIME 0:00</span>
+    </div>
+    <div class="over-cols">
+      <div class="over-col">
+        <h3>🦃 Run stats</h3>
+        <div class="stat-grid" id="over-stats"></div>
+      </div>
+      <div class="over-col">
+        <h3>📈 The chase</h3>
+        <canvas id="over-graph" width="470" height="132"></canvas>
+        <div class="graph-note"><b class="turkey">— turkey</b> &nbsp; <b class="farmer">— farmer</b> · metres run, the farmer closing in from below</div>
+        <h3 style="margin-top:12px">📜 What happened</h3>
+        <ul id="over-log"></ul>
+      </div>
+    </div>
+    <div class="over-actions">
+      <button class="bigbtn" id="btn-restart" type="button">RUN AGAIN</button>
+      <button class="ghostbtn" id="btn-menu" type="button">MENU</button>
+    </div>
   </div>
 </div>
 

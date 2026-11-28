@@ -817,7 +817,13 @@ export function createRenderer(canvas) {
     overScore: $('over-score'),
     overBest: $('over-best'),
     overReason: $('over-reason'),
-    overGoals: $('over-goals'),
+    overGrade: $('over-grade'),
+    overGradeLabel: $('over-grade-label'),
+    overStamp: $('over-stamp'),
+    overTime: $('over-time'),
+    overStats: $('over-stats'),
+    overGraph: $('over-graph'),
+    overLog: $('over-log'),
     goalsList: $('hud-goals'),
   };
   // Build the goals checklist once from the config.
@@ -871,10 +877,97 @@ export function createRenderer(canvas) {
 
   let shakeTime = 0;
   let lastCallout = null;
+  let lastOverKey = null; // the run the end screen last painted, so it repaints only on a new run
   const skyColor = new THREE.Color(STAGES[0].sky);
   const fogColor = new THREE.Color(STAGES[0].fog);
 
-  function updateHud(state, screen, best, goals) {
+  /**
+   * The end screen's grade, from the run itself. Thresholds, stated so the grade is honest:
+   * S — won, all 3 lives, 5+ goals, score 1500+; A — won with 2+ lives;
+   * B — won battered, or caught at 650 m or more (so close); C — caught before 650 m.
+   */
+  export function computeGrade(state, goalsDone) {
+    const dist = Math.floor(state.distance);
+    const score = Math.floor(state.score);
+    if (state.won && state.lives === 3 && goalsDone >= 5 && score >= 1500) {
+      return { letter: 'S', label: 'LEGENDARY ESCAPE' };
+    }
+    if (state.won && state.lives >= 2) return { letter: 'A', label: 'CLEAN GETAWAY' };
+    if (state.won) return { letter: 'B', label: 'BATTERED BUT FREE' };
+    if (dist >= 650) return { letter: 'B', label: 'SO CLOSE TO FREEDOM' };
+    return { letter: 'C', label: 'DINNER IS SERVED' };
+  }
+
+  /** The chase graph: turkey distance vs farmer distance over the run, from the recorded samples. */
+  function drawChaseGraph(canvas, state) {
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const W = canvas.width;
+    const H = canvas.height;
+    ctx.clearRect(0, 0, W, H);
+    const n = state.chaseCount;
+    const maxDist = Math.max(100, n > 0 ? state.chaseDist[n - 1] : 100);
+    const xFor = (i) => 28 + (i / Math.max(1, n - 1)) * (W - 36);
+    const yFor = (d) => H - 14 - (Math.max(0, d) / maxDist) * (H - 28);
+    // Gridlines every 250 m.
+    ctx.strokeStyle = 'rgba(201,168,106,0.25)';
+    ctx.fillStyle = '#c9a86a';
+    ctx.font = '10px system-ui, sans-serif';
+    ctx.lineWidth = 1;
+    for (let d = 250; d < maxDist; d += 250) {
+      const y = yFor(d);
+      ctx.beginPath(); ctx.moveTo(28, y); ctx.lineTo(W - 6, y); ctx.stroke();
+      ctx.fillText(`${d}`, 4, y + 3);
+    }
+    ctx.fillText('m', 4, 12);
+    if (n < 2) {
+      ctx.fillStyle = '#c9a86a';
+      ctx.font = '12px system-ui, sans-serif';
+      ctx.fillText('No chase data yet — run to record the chase.', 28, H / 2);
+      return;
+    }
+    // Farmer line (red): turkey distance minus the gap, closing in from below.
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#e5534b';
+    ctx.beginPath();
+    for (let i = 0; i < n; i += 1) {
+      const x = xFor(i);
+      const y = yFor(state.chaseDist[i] - state.chaseGap[i]);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+    // Turkey line (amber).
+    ctx.strokeStyle = '#f2a93b';
+    ctx.beginPath();
+    for (let i = 0; i < n; i += 1) {
+      const x = xFor(i);
+      const y = yFor(state.chaseDist[i]);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+    // End marker: a flag for an escape, a red X for a catch.
+    const endX = xFor(n - 1);
+    const endY = yFor(state.chaseDist[n - 1]);
+    ctx.lineWidth = 2;
+    if (state.won) {
+      ctx.strokeStyle = '#7fb069';
+      ctx.beginPath(); ctx.moveTo(endX, endY); ctx.lineTo(endX, endY - 12); ctx.stroke();
+      ctx.fillStyle = '#7fb069';
+      ctx.beginPath(); ctx.moveTo(endX, endY - 12); ctx.lineTo(endX + 9, endY - 9); ctx.lineTo(endX, endY - 6); ctx.closePath(); ctx.fill();
+    } else {
+      ctx.strokeStyle = '#e5534b';
+      ctx.beginPath();
+      ctx.moveTo(endX - 5, endY - 5); ctx.lineTo(endX + 5, endY + 5);
+      ctx.moveTo(endX + 5, endY - 5); ctx.lineTo(endX - 5, endY + 5);
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#c9a86a';
+    ctx.font = '10px system-ui, sans-serif';
+    ctx.fillText(state.won ? 'ESCAPED at 1000 m' : `CAUGHT at ${Math.floor(state.distance)} m`, 28, H - 2);
+  }
+
+  function updateHud(state, screen, best, goals, runLog) {
     const dist = Math.floor(state.distance);
     setText(hud.distance, `${dist} m`);
     setText(hud.stage, STAGES[state.stageIndex].name);
@@ -974,13 +1067,46 @@ export function createRenderer(canvas) {
     if (screen === SCREEN_TITLE) setText(hud.titleBest, `BEST ${Math.floor(best).toLocaleString('en-US')}`);
     if (screen === SCREEN_OVER) {
       setText(hud.overTitle, state.won ? 'ESCAPED!' : 'CAUGHT!');
-      setText(hud.overScore, `SCORE ${Math.floor(state.score).toLocaleString('en-US')}`);
-      setText(hud.overBest, `BEST ${Math.floor(best).toLocaleString('en-US')}`);
       setText(hud.overReason, state.won
         ? 'The turkey reached Freedom Forest — Thanksgiving is cancelled!'
         : 'The farmer caught the turkey. Dinner is served... almost.');
       const done = goals.filter((g) => g.done).length;
-      setText(hud.overGoals, `GOALS ${done}/${goals.length}  ·  DISTANCE ${dist} m  ·  CORN ${state.cornCollected}  ·  PIE ${state.pieCollected}`);
+      const grade = computeGrade(state, done);
+      // The end screen paints once per run; the key is what changed since last time.
+      const overKey = `${state.won ? 'W' : 'C'}|${Math.floor(state.score)}|${state.logCount}|${state.chaseCount}`;
+      if (overKey !== lastOverKey) {
+        lastOverKey = overKey;
+        setText(hud.overGrade, grade.letter);
+        hud.overGrade.className = `medal ${grade.letter.toLowerCase()}`;
+        setText(hud.overGradeLabel, grade.label);
+        setText(hud.overScore, `SCORE ${Math.floor(state.score).toLocaleString('en-US')}`);
+        setText(hud.overBest, `BEST ${Math.floor(best).toLocaleString('en-US')}`);
+        setClass(hud.overStamp, 'hidden', !state.newBest);
+        const mins = Math.floor(state.elapsed / 60);
+        const secs = Math.floor(state.elapsed % 60);
+        const clock = `${mins}:${String(secs).padStart(2, '0')}`;
+        setText(hud.overTime, `TIME ${clock}`);
+        let livesHtml = '';
+        for (let i = 0; i < 3; i += 1) livesHtml += i < state.lives ? '<span>🍗</span>' : '<span class="lost">🍗</span>';
+        const statRows = [
+          ['Distance', `${dist} m`],
+          ['Time', clock],
+          ['Lives left', livesHtml],
+          ['Corn', `${state.cornCollected}`],
+          ['Pumpkin pie', `${state.pieCollected}`],
+          ['Ovens dodged', `${state.ovenDodged}`],
+          ['Knives dodged', `${state.knifeDodged}`],
+          ['Close calls', `${state.closeCalls}`],
+          ['Best streak', `x${state.bestCombo}`],
+          ['Goals', `${done}/${goals.length}`],
+        ];
+        setHtml(hud.overStats, statRows.map(([k, v]) => `<div class="stat"><span class="k">${k}</span><span class="v">${v}</span></div>`).join(''));
+        const entries = runLog || [];
+        setHtml(hud.overLog, entries.length > 0
+          ? entries.map((e) => `<li><span class="dist">${e.dist} m</span>${e.text}</li>`).join('')
+          : '<li><span class="dist">—</span>Nothing to report — the turkey barely got going.</li>');
+        drawChaseGraph(hud.overGraph, state);
+      }
     }
   }
 
@@ -1007,7 +1133,7 @@ export function createRenderer(canvas) {
   }
 
   /** Paint one frame: the 3D scene, then the HUD for the screen the game is on. */
-  function draw(state, screen, best, goals, time) {
+  function draw(state, screen, best, goals, time, runLog) {
     const turkeyZ = -state.distance;
     // Stage colours drift toward the current stage's palette.
     const stage = STAGES[state.stageIndex];
@@ -1144,7 +1270,7 @@ export function createRenderer(canvas) {
     }
     windmill.userData.blades.rotation.z += 0.02;
 
-    updateHud(state, screen, best, goals);
+    updateHud(state, screen, best, goals, runLog);
     renderer.render(scene, camera);
   }
 

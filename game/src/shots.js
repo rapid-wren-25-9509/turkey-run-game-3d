@@ -7,7 +7,7 @@
 // frame shows the turkey, the farmer close behind, an oven and a knife, a
 // pickup, particles and the HUD all at once.
 import { LANES, STEP } from './config.js';
-import { EVENT_OVER, KIND_CORN, KIND_KNIFE_HIGH, KIND_KNIFE_LOW, KIND_OVEN } from './world.js';
+import { EVENT_OVER, EVENT_WIN, KIND_CORN, KIND_KNIFE_HIGH, KIND_KNIFE_LOW, KIND_OVEN } from './world.js';
 import { SCREEN_OVER, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
 
 const START_SECONDS = 5;
@@ -86,6 +86,16 @@ export function stageShot(name, world) {
   }
   const limit = name === 'end' ? END_LIMIT_SECONDS : PLAY_SECONDS;
   const horizon = name === 'end' ? HORIZON_END : HORIZON_PLAY;
+  if (name === 'win') {
+    // A full winning run with the strong autopilot: the ESCAPED end screen.
+    for (let index = 0; index < END_LIMIT_SECONDS / STEP; index += 1) {
+      const move = autopilot(state, HORIZON_PLAY);
+      const events = world.step(STEP, move, false);
+      if (events & EVENT_WIN) break;
+      if (state.over) break;
+    }
+    return { screen: SCREEN_OVER, best: Math.floor(state.score) };
+  }
   for (let index = 0; index < limit / STEP; index += 1) {
     const move = autopilot(state, horizon);
     if (world.step(STEP, move, false) & EVENT_OVER) break;
