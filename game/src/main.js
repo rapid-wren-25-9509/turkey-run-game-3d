@@ -59,9 +59,11 @@ function runShot(name) {
 }
 
 function runSelftest() {
-  // Play 40 seconds with the screenshot autopilot and report the outcome in the DOM.
+  // Play with the screenshot autopilot and report the outcome in the DOM.
+  // ?duration=<seconds> stretches the run (default 40); 120 s covers a win.
+  const duration = Math.min(180, Math.max(5, Number(params.get('duration') || 40)));
   let events = 0;
-  for (let index = 0; index < 40 / STEP; index += 1) {
+  for (let index = 0; index < duration / STEP; index += 1) {
     events |= world.step(STEP, autopilot(world.state, 0.9), false);
     if (world.state.over) break;
   }
