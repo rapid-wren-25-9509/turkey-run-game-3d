@@ -72,6 +72,7 @@
   #hud-farmer-state { font-size: 11px; font-weight: 800; letter-spacing: 0.1em; color: var(--green); }
   #hud-farmer-state.danger { color: var(--red); }
   #hud-lives { font-size: 24px; color: var(--red); letter-spacing: 2px; line-height: 1.1; }
+  #hud-lives .lost { opacity: 0.25; filter: grayscale(1); }
   #hud-pickups .row { display: flex; gap: 14px; margin-top: 4px; font-size: 15px; font-weight: 700; }
   #hud-pickups .row span b { color: var(--amber); font-size: 19px; }
 
@@ -126,7 +127,8 @@
   .screen { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(10, 8, 4, 0.45); pointer-events: auto; z-index: 10; }
   .screen.hidden { display: none; }
   .screen-card { background: var(--panel); border: 2px solid var(--border); border-radius: 8px; padding: 26px 38px; text-align: center; max-width: 560px; box-shadow: 0 8px 40px rgba(0,0,0,0.6); }
-  .screen-card h1 { margin: 0 0 4px; font-size: 46px; letter-spacing: 0.04em; color: var(--cream); }
+  .screen-card h1 { margin: 0 0 4px; font-size: 54px; letter-spacing: 0.04em; color: var(--cream); }
+  .turkey-emblem { font-size: 58px; line-height: 1.1; }
   .screen-card h2 { margin: 0 0 10px; font-size: 15px; letter-spacing: 0.22em; color: var(--amber); text-transform: uppercase; }
   .screen-card p { margin: 8px 0; font-size: 14px; color: var(--text); line-height: 1.5; }
   .screen-card .keys { font-size: 13px; color: var(--muted); }
@@ -148,7 +150,7 @@
   <!-- Top bar -->
   <div id="hud-topbar">
     <div class="panel" id="hud-title">
-      <div class="game">TURKEY ESCAPE 3D</div>
+      <div class="game">🦃 TURKEY ESCAPE 3D</div>
       <div class="sub">RUN #1 · THANKSGIVING GETAWAY</div>
     </div>
     <div class="panel" id="hud-centre">
@@ -156,7 +158,7 @@
       <div id="hud-progress">
         <div class="bar"><i id="hud-progress-fill"></i></div>
         <span class="marker" id="hud-progress-turkey">🦃</span>
-        <span class="marker" id="hud-progress-farmer">👨‍🌾</span>
+        <span class="marker" id="hud-progress-farmer">👨‍🍳</span>
         <span class="flag">🌲</span>
       </div>
     </div>
@@ -199,7 +201,7 @@
   <div id="hud-right">
     <div class="panel" id="hud-farmer-panel">
       <div class="label">Farmer</div>
-      <div class="farmer-head"><span class="face">👨‍🌾</span><span class="name">FARMER BARNABY</span></div>
+      <div class="farmer-head"><span class="face">👨‍🍳</span><span class="name">FARMER BARNABY</span></div>
       <div class="row"><span id="hud-farmer-state">FALLING BACK</span></div>
       <div class="bar"><i id="hud-farmer-fill"></i></div>
       <div class="sub" id="hud-farmer-mood">Hungry, but patient.</div>
@@ -256,8 +258,9 @@
 <!-- Title screen -->
 <div class="screen" id="screen-title">
   <div class="screen-card">
+    <div class="turkey-emblem">🦃</div>
     <h1>TURKEY ESCAPE 3D</h1>
-    <h2>Thanksgiving getaway · 1000 m to Freedom Forest</h2>
+    <h2>🦃 Thanksgiving getaway · 1000 m to Freedom Forest 🦃</h2>
     <p>The farmer is coming for dinner — and you are the dinner. Sprint down the farm track, dodge the glowing ovens, jump the low carving knives, duck the high ones, and gobble corn and pumpkin pie on the way.</p>
     <p class="keys"><b>← → / A D</b> steer &nbsp;·&nbsp; <b>↑ / W / Space</b> jump &nbsp;·&nbsp; <b>↓ / S</b> duck &nbsp;·&nbsp; <b>P</b> pause &nbsp;·&nbsp; mouse buttons work too</p>
     <p id="title-best">BEST 0</p>

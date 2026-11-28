@@ -676,7 +676,6 @@ export function createRenderer(canvas) {
   barn2.position.set(22, 0, -720);
   barn2.rotation.y = Math.PI;
   scene.add(barn2);
-  const forestMat = lambert(0x2d5a24);
   for (let i = 0; i < 24; i += 1) {
     const tree = buildTree(0x2d5a24);
     tree.position.set(-34 + i * 3, 0, -1002 - (i % 2) * 6);
@@ -838,6 +837,13 @@ export function createRenderer(canvas) {
       el.textContent = value;
     }
   }
+  function setHtml(el, value) {
+    if (!el) return;
+    if (seen.get(el) !== value) {
+      seen.set(el, value);
+      el.innerHTML = value;
+    }
+  }
   function setWidth(el, percent) {
     if (!el) return;
     const value = `${Math.max(0, Math.min(100, percent)).toFixed(1)}%`;
@@ -879,7 +885,10 @@ export function createRenderer(canvas) {
     setText(hud.farmerState, state.farmerGap < 6 ? 'LUNGING!' : state.farmerGap < 10 ? 'CLOSING IN' : 'FALLING BACK');
     setClass(hud.farmerState, 'danger', state.farmerGap < 6);
     setText(hud.farmerMood, state.farmerGap < 6 ? 'FURIOUS — lunging!' : state.farmerGap < 10 ? 'Getting impatient.' : state.farmerGap < 13 ? 'Hungry, but patient.' : 'Strolling. For now.');
-    setText(hud.lives, '♥'.repeat(state.lives) + '♡'.repeat(Math.max(0, 3 - state.lives)));
+    // Lives are drumsticks: a lost life is a greyed-out drumstick.
+    let livesHtml = '';
+    for (let i = 0; i < 3; i += 1) livesHtml += i < state.lives ? '<span>🍗</span>' : '<span class="lost">🍗</span>';
+    setHtml(hud.lives, livesHtml);
     setText(hud.corn, `${state.cornCollected}`);
     setText(hud.pie, `${state.pieCollected}`);
     const kmh = Math.round(state.speed * 3.6);
