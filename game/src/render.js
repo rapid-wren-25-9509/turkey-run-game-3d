@@ -11,6 +11,23 @@ export const SCREEN_PLAY = 1;
 export const SCREEN_PAUSED = 2;
 export const SCREEN_OVER = 3;
 
+/**
+ * The end screen's grade, from the run itself. Thresholds, stated so the grade is honest:
+ * S — won, all 3 lives, 5+ goals, score 1500+; A — won with 2+ lives;
+ * B — won battered, or caught at 650 m or more (so close); C — caught before 650 m.
+ */
+export function computeGrade(state, goalsDone) {
+  const dist = Math.floor(state.distance);
+  const score = Math.floor(state.score);
+  if (state.won && state.lives === 3 && goalsDone >= 5 && score >= 1500) {
+    return { letter: 'S', label: 'LEGENDARY ESCAPE' };
+  }
+  if (state.won && state.lives >= 2) return { letter: 'A', label: 'CLEAN GETAWAY' };
+  if (state.won) return { letter: 'B', label: 'BATTERED BUT FREE' };
+  if (dist >= 650) return { letter: 'B', label: 'SO CLOSE TO FREEDOM' };
+  return { letter: 'C', label: 'DINNER IS SERVED' };
+}
+
 const RECYCLE_SPAN = 220; // metres of environment that recycle ahead of the turkey
 
 function lambert(color, extra = {}) {
@@ -880,23 +897,6 @@ export function createRenderer(canvas) {
   let lastOverKey = null; // the run the end screen last painted, so it repaints only on a new run
   const skyColor = new THREE.Color(STAGES[0].sky);
   const fogColor = new THREE.Color(STAGES[0].fog);
-
-  /**
-   * The end screen's grade, from the run itself. Thresholds, stated so the grade is honest:
-   * S — won, all 3 lives, 5+ goals, score 1500+; A — won with 2+ lives;
-   * B — won battered, or caught at 650 m or more (so close); C — caught before 650 m.
-   */
-  export function computeGrade(state, goalsDone) {
-    const dist = Math.floor(state.distance);
-    const score = Math.floor(state.score);
-    if (state.won && state.lives === 3 && goalsDone >= 5 && score >= 1500) {
-      return { letter: 'S', label: 'LEGENDARY ESCAPE' };
-    }
-    if (state.won && state.lives >= 2) return { letter: 'A', label: 'CLEAN GETAWAY' };
-    if (state.won) return { letter: 'B', label: 'BATTERED BUT FREE' };
-    if (dist >= 650) return { letter: 'B', label: 'SO CLOSE TO FREEDOM' };
-    return { letter: 'C', label: 'DINNER IS SERVED' };
-  }
 
   /** The chase graph: turkey distance vs farmer distance over the run, from the recorded samples. */
   function drawChaseGraph(canvas, state) {
