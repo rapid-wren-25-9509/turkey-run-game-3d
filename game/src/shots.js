@@ -100,11 +100,13 @@ export function stageShot(name, world) {
     state.farmerGap = 5.2;
     state.combo = Math.max(state.combo, 3);
     state.comboTimer = 2.5;
+    state.bestCombo = Math.max(state.bestCombo, state.combo);
     world.burst(LANES[state.lane], 1.1, -state.distance - 6, 0xf2c94c, 20, 2.6);
     world.burst(state.x, 0.2, -state.distance, 0xc9a86a, 8, 1.4);
     state.callout = 'CLOSE CALL! x3';
     state.calloutUntil = state.elapsed + 30;
-    state.message = 'Oven left, knife centre — jump it and grab the corn!';
+    state.speaker = 'FARMER';
+    state.message = "Oven's hot, bird. Hold still.";
     return { screen: SCREEN_PLAY, best: Math.floor(state.score) };
   }
   // End: make sure the turkey is caught, even if the short-horizon pilot survived.
