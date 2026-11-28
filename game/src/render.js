@@ -730,7 +730,9 @@ export function createRenderer(canvas) {
     let nextStage = null;
     for (const stage of STAGES) if (stage.from > dist) { nextStage = stage; break; }
     if (nextStage) {
-      setText(hud.wayStageLabel, `Next: ${nextStage.name}`);
+      // "FREEDOM FOREST" is too long for the panel's one line; shorten it.
+      const shortName = nextStage.name === 'FREEDOM FOREST' ? 'FOREST' : nextStage.name;
+      setText(hud.wayStageLabel, `Next: ${shortName}`);
       setText(hud.wayStageVal, `${nextStage.from - dist} m`);
     } else {
       setText(hud.wayStageLabel, 'Next: Freedom Forest');
