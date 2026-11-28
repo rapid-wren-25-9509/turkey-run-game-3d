@@ -3,7 +3,7 @@
 // keeps the dense-but-tidy DOM HUD in step with the world state. Nothing here
 // knows the rules; it only paints what the world says is there.
 import * as THREE from 'three';
-import { FARMER, GOALS, LANES, STAGES, WIN_DISTANCE } from './config.js';
+import { FARMER, GOALS, LANES, STAGES, STREAK_LEVELS, WIN_DISTANCE } from './config.js';
 import { KIND_CORN, KIND_KNIFE_HIGH, KIND_KNIFE_LOW, KIND_OVEN, KIND_PIE } from './world.js';
 
 export const SCREEN_TITLE = 0;
@@ -321,6 +321,63 @@ function buildCloud() {
   return group;
 }
 
+/** A scarecrow by the track: post, crossbar, straw hat, pumpkin head. */
+function buildScarecrow() {
+  const wood = lambert(0x6b4a2a);
+  const straw = lambert(0xe8c95a);
+  const shirt = lambert(0x3a6b9e);
+  const group = new THREE.Group();
+  const post = box(0.14, 2.2, 0.14, wood);
+  post.position.y = 1.1;
+  group.add(post);
+  const bar = box(1.4, 0.12, 0.12, wood);
+  bar.position.y = 1.7;
+  group.add(bar);
+  const body = box(0.7, 0.9, 0.2, shirt);
+  body.position.y = 1.35;
+  group.add(body);
+  const head = sphere(0.32, lambert(0xe8762b), 1, 0.9, 1);
+  head.position.y = 2.15;
+  group.add(head);
+  const hatTop = cone(0.34, 0.4, straw);
+  hatTop.position.y = 2.5;
+  group.add(hatTop);
+  const hatBrim = cylinder(0.5, 0.5, 0.04, straw, 10);
+  hatBrim.position.y = 2.32;
+  group.add(hatBrim);
+  return group;
+}
+
+/** A windmill on the horizon: stone tower and four blades that turn. */
+function buildWindmill() {
+  const stone = lambert(0x9a8a7a);
+  const roof = lambert(0x5a3a28);
+  const wood = lambert(0x6b4a2a);
+  const group = new THREE.Group();
+  const tower = cylinder(2.2, 3.0, 11, stone, 10);
+  tower.position.y = 5.5;
+  group.add(tower);
+  const cap = cone(2.6, 2.6, roof);
+  cap.position.y = 12.2;
+  group.add(cap);
+  const hub = sphere(0.4, wood);
+  hub.position.set(0, 9.6, 2.6);
+  group.add(hub);
+  const blades = new THREE.Group();
+  for (let i = 0; i < 4; i += 1) {
+    const blade = box(0.7, 4.6, 0.08, wood);
+    blade.position.y = 2.3;
+    const arm = new THREE.Group();
+    arm.rotation.z = (i * Math.PI) / 2;
+    arm.add(blade);
+    blades.add(arm);
+  }
+  blades.position.set(0, 9.6, 2.7);
+  group.add(blades);
+  group.userData = { blades };
+  return group;
+}
+
 /** The particle shader: one THREE.Points, per-particle size, colour and alpha. */
 const PARTICLE_VERTEX = `
   attribute float psize;
@@ -380,7 +437,7 @@ export function createRenderer(canvas) {
     }
   }
   const trees = [];
-  for (let i = 0; i < 26; i += 1) {
+  for (let i = 0; i < 38; i += 1) {
     const tree = buildTree();
     const side = i % 2 === 0 ? -1 : 1;
     tree.position.set(side * (8 + Math.random() * 22), 0, -Math.random() * RECYCLE_SPAN);
@@ -389,7 +446,7 @@ export function createRenderer(canvas) {
     trees.push(tree);
   }
   const hayBales = [];
-  for (let i = 0; i < 10; i += 1) {
+  for (let i = 0; i < 16; i += 1) {
     const bale = cylinder(0.7, 0.7, 1.1, lambert(0xd8b25a), 10);
     bale.rotation.z = Math.PI / 2;
     const side = i % 2 === 0 ? -1 : 1;
@@ -398,7 +455,7 @@ export function createRenderer(canvas) {
     hayBales.push(bale);
   }
   const pumpkins = [];
-  for (let i = 0; i < 12; i += 1) {
+  for (let i = 0; i < 20; i += 1) {
     const pumpkin = sphere(0.45, lambert(0xe8762b), 1, 0.85, 1);
     const side = i % 2 === 0 ? -1 : 1;
     pumpkin.position.set(side * (5.2 + Math.random() * 6), 0.38, -Math.random() * RECYCLE_SPAN);
@@ -406,13 +463,27 @@ export function createRenderer(canvas) {
     pumpkins.push(pumpkin);
   }
   const clouds = [];
-  for (let i = 0; i < 8; i += 1) {
+  for (let i = 0; i < 12; i += 1) {
     const cloud = buildCloud();
     cloud.scale.setScalar(1.6);
     cloud.position.set((Math.random() - 0.5) * 120, 20 + Math.random() * 10, -Math.random() * 300);
     scene.add(cloud);
     clouds.push(cloud);
   }
+  // Scarecrows by the track, recycling ahead like the trees.
+  const scarecrows = [];
+  for (let i = 0; i < 6; i += 1) {
+    const crow = buildScarecrow();
+    const side = i % 2 === 0 ? -1 : 1;
+    crow.position.set(side * 6.4, 0, -30 - i * 34);
+    crow.rotation.y = side * 0.4;
+    scene.add(crow);
+    scarecrows.push(crow);
+  }
+  // A windmill on the horizon that the turkey runs past.
+  const windmill = buildWindmill();
+  windmill.position.set(26, 0, -340);
+  scene.add(windmill);
   // Barns along the way and the Freedom Forest wall at the finish.
   const barn1 = buildBarn();
   barn1.position.set(-20, 0, -90);
@@ -517,11 +588,26 @@ export function createRenderer(canvas) {
     farmerGap: $('hud-farmer-gap'),
     farmerFill: $('hud-farmer-fill'),
     farmerState: $('hud-farmer-state'),
+    farmerMood: $('hud-farmer-mood'),
     lives: $('hud-lives'),
     corn: $('hud-corn'),
     pie: $('hud-pie'),
     speedNum: $('hud-speed-num'),
     speedFill: $('hud-speed-fill'),
+    heatNum: $('hud-heat-num'),
+    heatFill: $('hud-heat-fill'),
+    streakLabel: $('hud-streak-label'),
+    streakCombo: $('hud-streak-combo'),
+    streakFill: $('hud-streak-fill'),
+    streakBest: $('hud-streak-best'),
+    wayForest: $('hud-way-forest'),
+    wayStageLabel: $('hud-way-stage-label'),
+    wayStageVal: $('hud-way-stage-val'),
+    wayOven: $('hud-way-oven'),
+    trickCombo: $('hud-trick-combo'),
+    trickKnife: $('hud-trick-knife'),
+    trickCorn: $('hud-trick-corn'),
+    speaker: $('hud-speaker'),
     progressFill: $('hud-progress-fill'),
     progressTurkey: $('hud-progress-turkey'),
     progressFarmer: $('hud-progress-farmer'),
@@ -604,12 +690,31 @@ export function createRenderer(canvas) {
     setWidth(hud.farmerFill, (1 - state.farmerGap / 16) * 100);
     setText(hud.farmerState, state.farmerGap < 6 ? 'LUNGING!' : state.farmerGap < 10 ? 'CLOSING IN' : 'FALLING BACK');
     setClass(hud.farmerState, 'danger', state.farmerGap < 6);
+    setText(hud.farmerMood, state.farmerGap < 6 ? 'FURIOUS — lunging!' : state.farmerGap < 10 ? 'Getting impatient.' : state.farmerGap < 13 ? 'Hungry, but patient.' : 'Strolling. For now.');
     setText(hud.lives, '♥'.repeat(state.lives) + '♡'.repeat(Math.max(0, 3 - state.lives)));
     setText(hud.corn, `${state.cornCollected}`);
     setText(hud.pie, `${state.pieCollected}`);
     const kmh = Math.round(state.speed * 3.6);
     setText(hud.speedNum, `${kmh}`);
     setWidth(hud.speedFill, (state.speed / 23) * 100);
+    // Oven heat: hotter deeper in, and spiking when an oven is just ahead.
+    const hudTurkeyZ = -state.distance;
+    let nearOven = false;
+    for (const entity of state.entities) {
+      if (!entity.active || entity.kind !== KIND_OVEN) continue;
+      const ahead = hudTurkeyZ - entity.z;
+      if (ahead >= 0 && ahead < 40) { nearOven = true; break; }
+    }
+    const heat = Math.min(540, Math.round(280 + state.stageIndex * 40 + state.speed * 3 + (nearOven ? 60 : 0)));
+    setText(hud.heatNum, `${heat}°F`);
+    setWidth(hud.heatFill, ((heat - 250) / 300) * 100);
+    // Cool streak ladder.
+    let streak = STREAK_LEVELS[0];
+    for (const level of STREAK_LEVELS) if (state.combo >= level.at) streak = level;
+    setText(hud.streakLabel, streak.label);
+    setText(hud.streakCombo, state.combo > 0 ? `x${state.combo}` : '');
+    setWidth(hud.streakFill, (state.combo / 9) * 100);
+    setText(hud.streakBest, `BEST COMBO x${state.bestCombo}`);
     setWidth(hud.progressFill, (dist / WIN_DISTANCE) * 100);
     setLeft(hud.progressTurkey, (dist / WIN_DISTANCE) * 100);
     setLeft(hud.progressFarmer, Math.max(0, (dist - state.farmerGap) / WIN_DISTANCE) * 100);
@@ -620,6 +725,25 @@ export function createRenderer(canvas) {
     setText(hud.gaugeCorn, `${state.cornCollected}`);
     setText(hud.gaugePie, `${state.pieCollected}`);
     setText(hud.gaugeFarmer, `${state.farmerGap.toFixed(1)}m`);
+    // Ways out: the forest, the next stage, the ovens left to dodge.
+    setText(hud.wayForest, `${Math.max(0, WIN_DISTANCE - dist)} m`);
+    let nextStage = null;
+    for (const stage of STAGES) if (stage.from > dist) { nextStage = stage; break; }
+    if (nextStage) {
+      setText(hud.wayStageLabel, `Next: ${nextStage.name}`);
+      setText(hud.wayStageVal, `${nextStage.from - dist} m`);
+    } else {
+      setText(hud.wayStageLabel, 'Next: Freedom Forest');
+      setText(hud.wayStageVal, 'HERE');
+    }
+    setText(hud.wayOven, `${Math.min(5, state.ovenDodged)}/5`);
+    // Tricks: the turkey's live bag of tricks.
+    setText(hud.trickCombo, state.combo > 0 ? `x${state.combo}` : '—');
+    setText(hud.trickKnife, `${state.knifeDodged}`);
+    setText(hud.trickCorn, `${state.cornCollected}`);
+    // Dialogue bar: who is speaking.
+    setText(hud.speaker, state.speaker === 'FARMER' ? 'FARMER' : 'TIP');
+    setClass(hud.speaker, 'farmer', state.speaker === 'FARMER');
     setClass(hud.lightJump, 'on', state.y === 0 && !state.ducking);
     setClass(hud.lightDuck, 'on', state.ducking);
     setClass(hud.lightHurt, 'on', state.invulnerable > 0);
@@ -805,6 +929,8 @@ export function createRenderer(canvas) {
     recycle(pumpkins, turkeyZ, RECYCLE_SPAN, false);
     recycle(clouds, turkeyZ, 300, false);
     for (const cloud of clouds) cloud.position.x += 0.01;
+    recycle(scarecrows, turkeyZ, RECYCLE_SPAN, false);
+    windmill.userData.blades.rotation.z += 0.02;
 
     updateHud(state, screen, best, goals);
     renderer.render(scene, camera);
