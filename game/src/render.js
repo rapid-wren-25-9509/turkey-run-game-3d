@@ -72,101 +72,196 @@ function groundTexture() {
   return texture;
 }
 
+/** The turkey, the star of the show: big, fanned tail toward the camera (the
+ *  third-person camera sits behind it), red wattle and snood, brown and gold
+ *  body, and a "TURKEY" name tag floating above it so one glance says turkey. */
 function buildTurkey() {
-  const brown = lambert(0xa0663a);
-  const darkBrown = lambert(0x7a4a28);
-  const cream = lambert(0xe8dcc0);
+  const brown = lambert(0x8a5a2e);
+  const darkBrown = lambert(0x5f3a1c);
+  const gold = lambert(0xd98a2b);
+  const cream = lambert(0xf2e3c2);
   const orange = lambert(0xe8762b);
-  const red = lambert(0xe5534b);
+  const red = lambert(0xd93a2b);
   const black = lambert(0x1a1a1a);
-  const tailColors = [lambert(0xb85c28), lambert(0xe07b28), lambert(0xf2b544)];
+  const featherColors = [lambert(0xb85c28), lambert(0xe07b28), lambert(0xf2b544), lambert(0xc0392b)];
+  const tipColors = [lambert(0x6b2a12), lambert(0x8a4a1a), lambert(0xb8641e), lambert(0x7a1e16)];
 
   const group = new THREE.Group();
-  const body = sphere(0.55, brown, 1, 0.88, 1.15);
-  body.position.y = 0.78;
+  const body = sphere(0.72, brown, 1, 0.88, 1.15);
+  body.position.y = 0.98;
   group.add(body);
-  const head = sphere(0.3, cream);
-  head.position.set(0, 1.32, -0.52);
+  const breast = sphere(0.5, cream, 0.9, 0.8, 0.7);
+  breast.position.set(0, 0.9, -0.5);
+  group.add(breast);
+  const head = sphere(0.38, lambert(0xc0392b), 1, 1, 1);
+  head.position.set(0, 1.66, -0.66);
   group.add(head);
-  const beak = cone(0.11, 0.34, orange);
+  const beak = cone(0.14, 0.44, gold);
   beak.rotation.x = -Math.PI / 2;
-  beak.position.set(0, 1.28, -0.86);
+  beak.position.set(0, 1.62, -1.08);
   group.add(beak);
-  const wattle = sphere(0.09, red, 1, 1.4, 1);
-  wattle.position.set(0, 1.12, -0.78);
+  // The snood: the red flap dangling over the beak.
+  const snood = sphere(0.1, red, 0.8, 1.8, 0.8);
+  snood.position.set(0, 1.44, -0.98);
+  group.add(snood);
+  const wattle = sphere(0.13, red, 1, 1.5, 1);
+  wattle.position.set(0, 1.42, -0.94);
   group.add(wattle);
-  const eyeL = sphere(0.05, black);
-  eyeL.position.set(-0.14, 1.4, -0.72);
+  const eyeL = sphere(0.06, black);
+  eyeL.position.set(-0.18, 1.76, -0.92);
   group.add(eyeL);
-  const eyeR = sphere(0.05, black);
-  eyeR.position.set(0.14, 1.4, -0.72);
+  const eyeR = sphere(0.06, black);
+  eyeR.position.set(0.18, 1.76, -0.92);
   group.add(eyeR);
-  // Tail feathers fanned at the back.
+  // Tail feathers fanned wide at the back, toward the camera: seven feathers
+  // in autumn colours with dark tips, spread in a semicircle.
   const tail = new THREE.Group();
-  for (let i = -2; i <= 2; i += 1) {
-    const feather = sphere(0.16, tailColors[Math.abs(i) % 3], 1, 1.9, 0.45);
-    feather.position.set(i * 0.22, 0.55 + Math.abs(i) * -0.06, 0.62);
-    feather.rotation.x = -0.5 - Math.abs(i) * 0.08;
-    feather.rotation.z = i * 0.22;
+  for (let i = -3; i <= 3; i += 1) {
+    const angle = i * 0.32;
+    const feather = sphere(0.2, featherColors[(i + 3) % 4], 1, 2.3, 0.42);
+    feather.position.set(Math.sin(angle) * 0.95, 1.15 + Math.cos(angle) * 0.8, 0.78);
+    feather.rotation.z = -angle;
+    feather.rotation.x = -0.38 - Math.abs(i) * 0.05;
     tail.add(feather);
+    const tip = sphere(0.12, tipColors[(i + 3) % 4], 1, 1.6, 0.4);
+    tip.position.set(Math.sin(angle) * 1.25, 1.3 + Math.cos(angle) * 1.05, 0.86);
+    tip.rotation.z = -angle;
+    tip.rotation.x = -0.38 - Math.abs(i) * 0.05;
+    tail.add(tip);
   }
-  tail.position.y = 0.55;
+  tail.position.y = 0.35;
   group.add(tail);
-  // Wings.
-  const wingL = sphere(0.3, darkBrown, 0.35, 0.8, 1.1);
-  wingL.position.set(-0.52, 0.85, -0.05);
+  // Wings with gold tips.
+  const wingL = sphere(0.38, darkBrown, 0.35, 0.85, 1.15);
+  wingL.position.set(-0.66, 1.02, -0.05);
   group.add(wingL);
-  const wingR = sphere(0.3, darkBrown, 0.35, 0.8, 1.1);
-  wingR.position.set(0.52, 0.85, -0.05);
+  const wingR = sphere(0.38, darkBrown, 0.35, 0.85, 1.15);
+  wingR.position.set(0.66, 1.02, -0.05);
   group.add(wingR);
+  const wingTipL = sphere(0.16, gold, 0.4, 0.9, 1.0);
+  wingTipL.position.set(-0.72, 0.78, 0.28);
+  group.add(wingTipL);
+  const wingTipR = sphere(0.16, gold, 0.4, 0.9, 1.0);
+  wingTipR.position.set(0.72, 0.78, 0.28);
+  group.add(wingTipR);
   // Legs.
-  const legL = cylinder(0.05, 0.05, 0.5, orange, 6);
-  legL.position.set(-0.2, 0.25, 0);
+  const legL = cylinder(0.06, 0.06, 0.6, orange, 6);
+  legL.position.set(-0.26, 0.3, 0);
   group.add(legL);
-  const legR = cylinder(0.05, 0.05, 0.5, orange, 6);
-  legR.position.set(0.2, 0.25, 0);
+  const legR = cylinder(0.06, 0.06, 0.6, orange, 6);
+  legR.position.set(0.26, 0.3, 0);
   group.add(legR);
+  // Name tag: a small canvas sprite above the bird, always facing the camera.
+  const tagCanvas = document.createElement('canvas');
+  tagCanvas.width = 256;
+  tagCanvas.height = 64;
+  const tagCtx = tagCanvas.getContext('2d');
+  tagCtx.fillStyle = 'rgba(24, 18, 10, 0.85)';
+  tagCtx.beginPath();
+  tagCtx.roundRect(6, 6, 244, 52, 12);
+  tagCtx.fill();
+  tagCtx.strokeStyle = '#d98a2b';
+  tagCtx.lineWidth = 4;
+  tagCtx.stroke();
+  tagCtx.fillStyle = '#fff3d6';
+  tagCtx.font = 'bold 34px system-ui, sans-serif';
+  tagCtx.textAlign = 'center';
+  tagCtx.textBaseline = 'middle';
+  tagCtx.fillText('🦃 TURKEY', 128, 34);
+  const tagTexture = new THREE.CanvasTexture(tagCanvas);
+  tagTexture.colorSpace = THREE.SRGBColorSpace;
+  const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: tagTexture, transparent: true, depthWrite: false }));
+  tag.scale.set(2.0, 0.5, 1);
+  tag.position.set(0, 2.65, 0);
+  group.add(tag);
   group.userData = { wingL, wingR, legL, legR, body, tail };
   return group;
 }
 
+/** The farmer as the Thanksgiving cook: tall white chef's hat, white chef's
+ *  coat, apron (straps over the shoulders, so it reads from behind — the
+ *  camera sits behind him as he chases), red neckerchief, and a carving knife
+ *  in his right hand. He is coming for dinner, and the turkey knows it. */
 function buildFarmer() {
   const skin = lambert(0xe8b88a);
-  const shirt = lambert(0xc0392b);
-  const overalls = lambert(0x2e4a7a);
-  const straw = lambert(0xe8c95a);
+  const white = lambert(0xf5f0e6);
+  const chefWhite = lambert(0xffffff);
+  const pants = lambert(0x2e4a7a);
   const dark = lambert(0x3a2a1a);
+  const red = lambert(0xc0392b);
+  const steel = new THREE.MeshLambertMaterial({ color: 0xd8dde6, emissive: 0x223344, emissiveIntensity: 0.4 });
   const group = new THREE.Group();
-  const legL = box(0.22, 0.7, 0.22, overalls);
+  const legL = box(0.22, 0.7, 0.22, pants);
   legL.position.set(-0.16, 0.35, 0);
   group.add(legL);
-  const legR = box(0.22, 0.7, 0.22, overalls);
+  const legR = box(0.22, 0.7, 0.22, pants);
   legR.position.set(0.16, 0.35, 0);
   group.add(legR);
-  const body = box(0.62, 0.62, 0.36, shirt);
+  // White chef's coat.
+  const body = box(0.66, 0.66, 0.4, chefWhite);
   body.position.y = 1.0;
   group.add(body);
-  const straps = box(0.5, 0.5, 0.38, overalls);
-  straps.position.y = 0.92;
-  group.add(straps);
-  const armL = box(0.16, 0.6, 0.16, shirt);
-  armL.position.set(-0.42, 1.0, 0);
+  // Apron on the front, with a drumstick emblem pinned on it.
+  const apron = box(0.5, 0.55, 0.06, white);
+  apron.position.set(0, 0.94, -0.22);
+  group.add(apron);
+  const drumMeat = sphere(0.09, lambert(0x8a5a2b), 1, 0.9, 1);
+  drumMeat.position.set(0, 0.98, -0.27);
+  group.add(drumMeat);
+  const drumBone = cylinder(0.03, 0.03, 0.16, white, 6);
+  drumBone.rotation.x = Math.PI / 2;
+  drumBone.position.set(0, 1.1, -0.27);
+  group.add(drumBone);
+  // Apron straps over the shoulders (visible from behind).
+  const strapL = box(0.1, 0.2, 0.44, white);
+  strapL.position.set(-0.18, 1.36, 0);
+  group.add(strapL);
+  const strapR = box(0.1, 0.2, 0.44, white);
+  strapR.position.set(0.18, 1.36, 0);
+  group.add(strapR);
+  // Red neckerchief at the back of the neck.
+  const kerchief = box(0.3, 0.14, 0.06, red);
+  kerchief.position.set(0, 1.38, 0.2);
+  group.add(kerchief);
+  const armL = box(0.16, 0.6, 0.16, chefWhite);
+  armL.position.set(-0.44, 1.0, 0);
   group.add(armL);
-  const armR = box(0.16, 0.6, 0.16, shirt);
-  armR.position.set(0.42, 1.0, 0);
+  const armR = box(0.16, 0.6, 0.16, chefWhite);
+  armR.position.set(0.44, 1.0, 0);
   group.add(armR);
+  // Carving knife in his right hand, blade pointing down at his side.
+  const knife = new THREE.Group();
+  const knifeBlade = box(0.05, 0.5, 0.16, steel);
+  knifeBlade.position.y = -0.3;
+  knife.add(knifeBlade);
+  const knifeTip = cone(0.08, 0.18, steel);
+  knifeTip.rotation.x = Math.PI;
+  knifeTip.position.y = -0.62;
+  knife.add(knifeTip);
+  const knifeGrip = box(0.07, 0.18, 0.09, dark);
+  knifeGrip.position.y = 0.02;
+  knife.add(knifeGrip);
+  knife.position.set(0, -0.32, -0.05);
+  armR.add(knife);
   const head = sphere(0.26, skin);
   head.position.y = 1.55;
   group.add(head);
   const nose = sphere(0.06, skin);
   nose.position.set(0, 1.52, -0.26);
   group.add(nose);
-  const hatTop = cylinder(0.2, 0.24, 0.18, straw, 10);
-  hatTop.position.y = 1.78;
-  group.add(hatTop);
-  const hatBrim = cylinder(0.42, 0.42, 0.04, straw, 12);
-  hatBrim.position.y = 1.7;
-  group.add(hatBrim);
+  // Tall chef's hat: band plus a puffy top.
+  const hatBand = cylinder(0.24, 0.26, 0.22, chefWhite, 12);
+  hatBand.position.y = 1.82;
+  group.add(hatBand);
+  const hatPuffL = sphere(0.16, chefWhite, 1, 0.9, 1);
+  hatPuffL.position.set(-0.14, 2.0, 0);
+  group.add(hatPuffL);
+  const hatPuffR = sphere(0.16, chefWhite, 1, 0.9, 1);
+  hatPuffR.position.set(0.14, 2.0, 0);
+  group.add(hatPuffR);
+  const hatPuffC = sphere(0.18, chefWhite, 1, 0.9, 1);
+  hatPuffC.position.set(0, 2.06, 0);
+  group.add(hatPuffC);
   const bootL = box(0.24, 0.14, 0.4, dark);
   bootL.position.set(-0.16, 0.07, -0.05);
   group.add(bootL);
