@@ -53,6 +53,15 @@ export const STAGES = [
   { name: 'FREEDOM FOREST', from: 1000, to: Infinity, sky: 0x7fae6a, fog: 0x8fb573, ground: 0x4a7d3a, track: 0x6b5238 },
 ];
 
+/** The farmer's name (the same farmer as the 2D entry) and the cool-streak ladder. */
+export const FARMER_NAME = 'FARMER BARNABY';
+export const STREAK_LEVELS = [
+  { at: 0, label: 'COOL' },
+  { at: 3, label: 'CHILLED' },
+  { at: 5, label: 'ICE COLD' },
+  { at: 8, label: 'COLD TURKEY!' },
+];
+
 /** The goals checklist the HUD shows; each is checked off as the run earns it. */
 export const GOALS = [
   { id: 'reach', label: 'Reach Freedom Forest (1000 m)', target: 1000 },

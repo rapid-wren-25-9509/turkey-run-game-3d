@@ -71,6 +71,9 @@ export function createWorld(random) {
     calloutUntil: 0,
     message: 'Run, turkey, run!',
     messageTimer: 0,
+    speaker: 'TIP', // who the dialogue bar speaks for: TIP (a hint) or FARMER (a quip)
+    bestCombo: 0, // the run's highest combo, for the tricks panel
+    dustTimer: 0, // counts down to the next dust puff behind the turkey
   };
 
   function turkeyZ() {
@@ -116,6 +119,9 @@ export function createWorld(random) {
     state.calloutUntil = 0;
     state.message = 'Run, turkey, run!';
     state.messageTimer = 0;
+    state.speaker = 'TIP';
+    state.bestCombo = 0;
+    state.dustTimer = 0;
   }
 
   function freeEntity() {
@@ -230,6 +236,19 @@ export function createWorld(random) {
   function bumpCombo() {
     state.combo = Math.min(9, state.combo + 1);
     state.comboTimer = 2.5;
+    state.bestCombo = Math.max(state.bestCombo, state.combo);
+  }
+
+  /** The farmer's lines for the dialogue bar, picked at random. */
+  const FARMER_QUIPS = [
+    "Oven's hot, bird. Hold still.",
+    'Come back here, dinner!',
+    'My carving knife is getting impatient!',
+    'Thanksgiving is coming, turkey!',
+    'You can run, but you cannot hide from the oven!',
+  ];
+  function farmerQuip() {
+    return FARMER_QUIPS[intBelow(random, FARMER_QUIPS.length)];
   }
 
   /** A fresh contextual tip for the message bar, from the situation right now. */
@@ -263,7 +282,9 @@ export function createWorld(random) {
     burst(state.x, 1.0, turkeyZ(), 0xe5534b, 26, 3.2);
     burst(state.x, 0.6, turkeyZ(), 0xf2a93b, 14, 2.4);
     showCallout(state.lives > 0 ? 'HIT! THE FARMER CLOSES IN!' : 'CAUGHT!');
-    state.message = state.lives > 0 ? 'Ouch! Keep running — the farmer is closer!' : 'The farmer caught the turkey.';
+    state.speaker = 'FARMER';
+    state.messageTimer = 2.5; // let the quip stay up a full beat
+    state.message = state.lives > 0 ? farmerQuip() : 'The farmer caught the turkey.';
     if (state.lives <= 0) {
       state.over = true;
       state.won = false;
@@ -332,7 +353,9 @@ export function createWorld(random) {
       if (state.farmerGap < FARMER.lungeGap && !state.lungeWarned) {
         state.lungeWarned = true;
         showCallout('FARMER LUNGE!');
-        state.message = 'The farmer is lunging — run!';
+        state.speaker = 'FARMER';
+        state.messageTimer = 2.5;
+        state.message = farmerQuip();
         events |= EVENT_LUNGE;
       }
       if (state.farmerGap > FARMER.lungeGap + 2) state.lungeWarned = false;
@@ -418,11 +441,20 @@ export function createWorld(random) {
     }
 
     if (state.callout && state.elapsed > state.calloutUntil) state.callout = null;
+    // A dust trail behind the turkey while it runs on the ground.
+    if (!harmless && !state.over && state.y === 0) {
+      state.dustTimer -= dt;
+      if (state.dustTimer <= 0) {
+        state.dustTimer = 0.12;
+        burst(state.x, 0.15, turkeyZ() + 0.6, 0xc9a86a, 2, 0.8);
+      }
+    }
     // Refresh the message bar from the situation every couple of seconds.
     state.messageTimer -= dt;
     if (state.messageTimer <= 0) {
       state.messageTimer = 2.5;
       state.message = situationalMessage();
+      state.speaker = 'TIP';
     }
     updateParticles(dt);
     return events;
