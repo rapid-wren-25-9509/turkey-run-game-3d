@@ -13,7 +13,7 @@ import { createWorld, EVENT_CORN, EVENT_HIT, EVENT_LAND, EVENT_LUNGE, EVENT_OVER
 import { ACTION_CONFIRM, ACTION_DUCK, ACTION_JUMP, ACTION_PAUSE, createInput } from './input.js';
 import { createAudio } from './audio.js';
 import { createRenderer, SCREEN_OVER, SCREEN_PAUSED, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
-import { stageShot } from './shots.js';
+import { autopilot, stageShot } from './shots.js';
 
 /** The longest frame the loop catches up on; a longer stall (a hidden tab) is dropped, not replayed. */
 const MAX_FRAME = 0.25;
@@ -59,23 +59,10 @@ function runShot(name) {
 }
 
 function runSelftest() {
-  // Play 40 seconds with a simple pilot and report the outcome in the DOM.
-  const pilot = (state) => {
-    let jump = false;
-    let duck = false;
-    const turkeyZ = -state.distance;
-    for (const entity of state.entities) {
-      if (!entity.active) continue;
-      const ahead = turkeyZ - entity.z;
-      if (ahead < 3 || ahead > 11) continue;
-      if (entity.kind === 1 && state.y === 0) jump = true;
-      if (entity.kind === 2) duck = true;
-    }
-    return { direction: 0, jump, duck };
-  };
+  // Play 40 seconds with the screenshot autopilot and report the outcome in the DOM.
   let events = 0;
   for (let index = 0; index < 40 / STEP; index += 1) {
-    events |= world.step(STEP, pilot(world.state), false);
+    events |= world.step(STEP, autopilot(world.state, 0.9), false);
     if (world.state.over) break;
   }
   const state = world.state;

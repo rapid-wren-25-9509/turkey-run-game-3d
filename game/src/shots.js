@@ -36,7 +36,7 @@ function timeToHit(state, lane, horizon) {
 }
 
 /** The autopilot's move for one step: a lane change, a jump and a duck flag. */
-function autopilot(state, horizon) {
+export function autopilot(state, horizon) {
   let bestLane = state.lane;
   let bestTime = timeToHit(state, state.lane, horizon);
   for (let lane = 0; lane < 3; lane += 1) {

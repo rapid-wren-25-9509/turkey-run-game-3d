@@ -70,6 +70,7 @@ export function createWorld(random) {
     callout: null,
     calloutUntil: 0,
     message: 'Run, turkey, run!',
+    messageTimer: 0,
   };
 
   function turkeyZ() {
@@ -114,6 +115,7 @@ export function createWorld(random) {
     state.callout = null;
     state.calloutUntil = 0;
     state.message = 'Run, turkey, run!';
+    state.messageTimer = 0;
   }
 
   function freeEntity() {
@@ -224,6 +226,34 @@ export function createWorld(random) {
     state.calloutUntil = state.elapsed + 1.4;
   }
 
+  /** Grow the combo streak (capped so the HUD never reads like a bug). */
+  function bumpCombo() {
+    state.combo = Math.min(9, state.combo + 1);
+    state.comboTimer = 2.5;
+  }
+
+  /** A fresh contextual tip for the message bar, from the situation right now. */
+  function situationalMessage() {
+    if (state.farmerGap < 6) return 'The farmer is lunging — run!';
+    const z = turkeyZ();
+    let nearest = null;
+    for (const entity of entities) {
+      if (!entity.active || !isHazard(entity.kind)) continue;
+      const ahead = z - entity.z;
+      if (ahead < 0 || ahead > 25) continue;
+      if (nearest === null || entity.z > nearest.z) nearest = entity;
+    }
+    if (nearest) {
+      if (Math.abs(LANES[nearest.lane] - state.x) > 1.1) return 'Hazard ahead — hold your lane!';
+      if (nearest.kind === KIND_OVEN) return 'Oven ahead! Steer around it!';
+      if (nearest.kind === KIND_KNIFE_LOW) return 'Low knife ahead! Jump it!';
+      return 'High knife ahead! Duck under it!';
+    }
+    if (state.combo >= 5) return 'Clean streak! Keep it going!';
+    if (state.farmerGap > 12) return 'Clean running — the farmer is falling back.';
+    return 'Run, turkey, run!';
+  }
+
   function hit() {
     state.lives -= 1;
     state.combo = 0;
@@ -330,8 +360,7 @@ export function createWorld(random) {
         entity.active = false;
         if (!harmless && isHazard(entity.kind) && !entity.passed) {
           state.score += POINTS.dodge;
-          state.combo += 1;
-          state.comboTimer = 2.5;
+          bumpCombo();
           if (entity.kind === KIND_OVEN) state.ovenDodged += 1;
           else state.knifeDodged += 1;
           events |= EVENT_DODGE;
@@ -346,8 +375,7 @@ export function createWorld(random) {
         entity.active = false;
         const mult = 1 + Math.min(state.combo, 10) * 0.1;
         state.score += Math.round(POINTS.corn * mult);
-        state.combo += 1;
-        state.comboTimer = 2.5;
+        bumpCombo();
         state.cornCollected += 1;
         burst(LANES[entity.lane], 1.0, entity.z, 0xf2c94c, 18, 2.6);
         if (state.combo >= 5) showCallout(`CORN RUSH! x${state.combo}`);
@@ -355,8 +383,7 @@ export function createWorld(random) {
       } else if (entity.kind === KIND_PIE) {
         entity.active = false;
         state.score += POINTS.pie;
-        state.combo += 1;
-        state.comboTimer = 2.5;
+        bumpCombo();
         state.pieCollected += 1;
         if (state.lives < LIVES) state.lives += 1;
         burst(LANES[entity.lane], 1.0, entity.z, 0xe8762b, 22, 3.0);
@@ -391,6 +418,12 @@ export function createWorld(random) {
     }
 
     if (state.callout && state.elapsed > state.calloutUntil) state.callout = null;
+    // Refresh the message bar from the situation every couple of seconds.
+    state.messageTimer -= dt;
+    if (state.messageTimer <= 0) {
+      state.messageTimer = 2.5;
+      state.message = situationalMessage();
+    }
     updateParticles(dt);
     return events;
   }

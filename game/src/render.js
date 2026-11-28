@@ -3,7 +3,7 @@
 // keeps the dense-but-tidy DOM HUD in step with the world state. Nothing here
 // knows the rules; it only paints what the world says is there.
 import * as THREE from 'three';
-import { GOALS, LANES, STAGES, WIN_DISTANCE } from './config.js';
+import { FARMER, GOALS, LANES, STAGES, WIN_DISTANCE } from './config.js';
 import { KIND_CORN, KIND_KNIFE_HIGH, KIND_KNIFE_LOW, KIND_OVEN, KIND_PIE } from './world.js';
 
 export const SCREEN_TITLE = 0;
@@ -73,13 +73,13 @@ function groundTexture() {
 }
 
 function buildTurkey() {
-  const brown = lambert(0x8a5230);
-  const darkBrown = lambert(0x6b3f24);
-  const cream = lambert(0xd8cdb4);
+  const brown = lambert(0xa0663a);
+  const darkBrown = lambert(0x7a4a28);
+  const cream = lambert(0xe8dcc0);
   const orange = lambert(0xe8762b);
   const red = lambert(0xe5534b);
   const black = lambert(0x1a1a1a);
-  const tailColors = [lambert(0xa0522d), lambert(0xd2691e), lambert(0xe8a33c)];
+  const tailColors = [lambert(0xb85c28), lambert(0xe07b28), lambert(0xf2b544)];
 
   const group = new THREE.Group();
   const body = sphere(0.55, brown, 1, 0.88, 1.15);
@@ -354,8 +354,8 @@ export function createRenderer(canvas) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(STAGES[0].sky);
   scene.fog = new THREE.Fog(STAGES[0].fog, 45, 170);
-  const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 400);
-  const hemi = new THREE.HemisphereLight(0xbfd9ff, 0x6b7a4a, 0.95);
+  const camera = new THREE.PerspectiveCamera(66, 1, 0.1, 400);
+  const hemi = new THREE.HemisphereLight(0xbfd9ff, 0x6b7a4a, 1.25);
   scene.add(hemi);
   const sun = new THREE.DirectionalLight(0xfff2d0, 1.2);
   sun.position.set(25, 55, 35);
@@ -408,13 +408,14 @@ export function createRenderer(canvas) {
   const clouds = [];
   for (let i = 0; i < 8; i += 1) {
     const cloud = buildCloud();
-    cloud.position.set((Math.random() - 0.5) * 120, 26 + Math.random() * 14, -Math.random() * 300);
+    cloud.scale.setScalar(1.6);
+    cloud.position.set((Math.random() - 0.5) * 120, 20 + Math.random() * 10, -Math.random() * 300);
     scene.add(cloud);
     clouds.push(cloud);
   }
   // Barns along the way and the Freedom Forest wall at the finish.
   const barn1 = buildBarn();
-  barn1.position.set(-20, 0, -120);
+  barn1.position.set(-20, 0, -90);
   scene.add(barn1);
   const barn2 = buildBarn();
   barn2.position.set(22, 0, -720);
@@ -691,14 +692,13 @@ export function createRenderer(canvas) {
     fogColor.lerp(new THREE.Color(stage.fog), 0.02);
     scene.background = skyColor;
     scene.fog.color = fogColor;
-    groundMat.color.setHex(stage.ground);
 
     // Camera behind the turkey, with a shake that decays after a hit.
     shakeTime = Math.max(0, shakeTime - 0.016);
     const shakeX = shakeTime > 0 ? (Math.random() - 0.5) * shakeTime * 0.9 : 0;
     const shakeY = shakeTime > 0 ? (Math.random() - 0.5) * shakeTime * 0.6 : 0;
-    camera.position.set(state.x * 0.45 + shakeX, 4.4 + state.y * 0.15 + shakeY, turkeyZ + 8.6);
-    camera.lookAt(state.x * 0.6, 1.1, turkeyZ - 13);
+    camera.position.set(state.x * 0.45 + shakeX, 5.0 + state.y * 0.15 + shakeY, turkeyZ + 9.5);
+    camera.lookAt(state.x * 0.6, 1.0, turkeyZ - 14);
     sun.position.set(state.x + 25, 55, turkeyZ + 30);
     sun.target.position.set(state.x, 0, turkeyZ - 20);
 
@@ -716,8 +716,11 @@ export function createRenderer(canvas) {
     ud.wingL.rotation.z = flap;
     ud.wingR.rotation.z = -flap;
 
-    // Farmer: chases behind, lunges when close.
-    const farmerZ = turkeyZ + state.farmerGap;
+    // Farmer: chases behind, lunges when close. The gameplay gap (up to 16 m)
+    // is compressed for the camera so the farmer is always visible looming at
+    // the bottom of the frame; the HUD shows the true distance.
+    const visualGap = 2.2 + (state.farmerGap - FARMER.catchGap) * 0.22;
+    const farmerZ = turkeyZ + visualGap;
     farmer.position.set(state.x * 0.7, 0, farmerZ);
     const fPhase = state.elapsed * 11;
     const fd = farmer.userData;
