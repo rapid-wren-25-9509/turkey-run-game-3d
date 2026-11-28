@@ -1,79 +1,116 @@
-// The screenshot scenes behind ?shot=start|play|end. Each one plays the real rules forward from a
-// fresh world for a fixed number of steps, steered by a simple autopilot (look ahead each way the
-// turkey could move, keep clear of knives, chase the lowest corn when that is safe), so the frame
-// is what a short game really looks like and the same seed always gives the same frame.
-import { FIELD, PLAYER, STEP } from './config.js';
-import { EVENT_OVER, KIND_KNIFE } from './world.js';
+// The screenshot scenes behind ?shot=start|play|end. Each one plays the real
+// rules forward from a fresh world, steered by a simple autopilot (look ahead in
+// each lane, keep clear of hazards, jump the low knives, duck the high ones,
+// chase the nearest corn when that is safe), so the frame is what a short game
+// really looks like and the same seed always gives the same frame. The play
+// scene is then dressed with the game's own placement and particle calls so one
+// frame shows the turkey, the farmer close behind, an oven and a knife, a
+// pickup, particles and the HUD all at once.
+import { LANES, STEP } from './config.js';
+import { EVENT_OVER, KIND_CORN, KIND_KNIFE_HIGH, KIND_KNIFE_LOW, KIND_OVEN } from './world.js';
 import { SCREEN_OVER, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
 
 const START_SECONDS = 5;
 const PLAY_SECONDS = 26;
-const END_LIMIT_SECONDS = 600;
-/**
- * How far ahead, in seconds, the autopilot checks each way it could move: the play scene's pilot
- * looks well ahead and keeps all its lives; the end scene's looks only a moment ahead, so it is
- * caught out once the knives speed up, as a hurried player is.
- */
-const HORIZON_PLAY = 0.7;
-const HORIZON_END = 0.25;
+const END_LIMIT_SECONDS = 180;
+const HORIZON_PLAY = 0.9;
+const HORIZON_END = 0.3;
 const SAMPLE = 1 / 30;
-const DIRECTIONS = [0, -1, 1];
-/** Extra room, each side, it keeps between the turkey and a knife. */
-const MARGIN = 10;
 
-/** Seconds until moving in `direction` (-1, 0, 1) runs the turkey into a knife; Infinity when it never does. */
-function timeToHit(state, direction, horizon) {
-  const player = state.player;
+/** Seconds until the turkey, running in `lane`, meets a hazard it cannot clear. */
+function timeToHit(state, lane, horizon) {
+  const turkeyZ = -state.distance;
   for (let t = SAMPLE; t <= horizon; t += SAMPLE) {
-    const x = Math.min(FIELD.width - player.width, Math.max(0, player.x + direction * PLAYER.speed * t));
-    for (let index = 0; index < state.items.length; index += 1) {
-      const item = state.items[index];
-      if (!item.active || item.kind !== KIND_KNIFE) continue;
-      const y = item.y + item.speed * t;
-      if (y + item.height > player.y && y < player.y + player.height && item.x < x + player.width + MARGIN && item.x + item.width > x - MARGIN) return t;
+    const z = turkeyZ - state.speed * t;
+    for (const entity of state.entities) {
+      if (!entity.active) continue;
+      const dz = entity.z - z;
+      if (Math.abs(dz) > 1.4) continue;
+      if (Math.abs(LANES[entity.lane] - LANES[lane]) > 1.1) continue;
+      if (entity.kind === KIND_OVEN) return t;
+      if (entity.kind === KIND_KNIFE_LOW && state.y < 0.9) return t;
+      if (entity.kind === KIND_KNIFE_HIGH && !state.ducking) return t;
     }
   }
   return Infinity;
 }
 
-/** Of the safe ways to move, the one toward the lowest corn (or the centre); else the one that is hit last. */
+/** The autopilot's move for one step: a lane change, a jump and a duck flag. */
 function autopilot(state, horizon) {
-  const player = state.player;
-  let corn = null;
-  for (let index = 0; index < state.items.length; index += 1) {
-    const item = state.items[index];
-    if (item.active && item.kind !== KIND_KNIFE && (corn === null || item.y > corn.y)) corn = item;
-  }
-  const target = corn === null ? FIELD.width / 2 : corn.x + corn.width / 2;
-  const centre = player.x + player.width / 2;
-  const wanted = target > centre + 8 ? 1 : target < centre - 8 ? -1 : 0;
-  let best = wanted;
-  let bestTime = timeToHit(state, wanted, horizon);
-  for (let index = 0; index < DIRECTIONS.length && bestTime !== Infinity; index += 1) {
-    const time = timeToHit(state, DIRECTIONS[index], horizon);
+  let bestLane = state.lane;
+  let bestTime = timeToHit(state, state.lane, horizon);
+  for (let lane = 0; lane < 3; lane += 1) {
+    if (lane === state.lane) continue;
+    const time = timeToHit(state, lane, horizon);
     if (time > bestTime) {
       bestTime = time;
-      best = DIRECTIONS[index];
+      bestLane = lane;
     }
   }
-  return best;
+  // Steer toward the nearest corn in the chosen lane when it is safe.
+  let corn = null;
+  for (const entity of state.entities) {
+    if (!entity.active || entity.kind !== KIND_CORN) continue;
+    if (entity.lane !== bestLane) continue;
+    if (corn === null || entity.z < corn.z) corn = entity;
+  }
+  if (corn && bestTime === Infinity) bestLane = corn.lane;
+  const direction = bestLane > state.lane ? 1 : bestLane < state.lane ? -1 : 0;
+  // Jump the low knife / duck the high one when it is a few metres ahead.
+  let jump = false;
+  let duck = false;
+  const turkeyZ = -state.distance;
+  for (const entity of state.entities) {
+    if (!entity.active) continue;
+    const ahead = turkeyZ - entity.z;
+    if (ahead < 3 || ahead > 11) continue;
+    if (Math.abs(LANES[entity.lane] - LANES[bestLane]) > 1.1) continue;
+    if (entity.kind === KIND_KNIFE_LOW && state.y === 0) jump = true;
+    if (entity.kind === KIND_KNIFE_HIGH) duck = true;
+  }
+  return { direction, jump, duck };
 }
 
 /**
- * Set `world` to the named scene (start, play or end; any other name is start) and return the
- * screen to draw over it and the best score to show.
+ * Set `world` to the named scene (start, play or end; any other name is start)
+ * and return the screen to draw over it and the best score to show.
  */
 export function stageShot(name, world) {
+  const state = world.state;
   world.reset();
   if (name !== 'play' && name !== 'end') {
-    for (let index = 0; index < START_SECONDS / STEP; index += 1) world.step(STEP, 0, true);
+    for (let index = 0; index < START_SECONDS / STEP; index += 1) {
+      world.step(STEP, { direction: 0, jump: false, duck: false }, true);
+    }
     return { screen: SCREEN_TITLE, best: 0 };
   }
   const limit = name === 'end' ? END_LIMIT_SECONDS : PLAY_SECONDS;
   const horizon = name === 'end' ? HORIZON_END : HORIZON_PLAY;
   for (let index = 0; index < limit / STEP; index += 1) {
-    if (world.step(STEP, autopilot(world.state, horizon), false) & EVENT_OVER) break;
+    const move = autopilot(state, horizon);
+    if (world.step(STEP, move, false) & EVENT_OVER) break;
   }
-  const over = world.state.lives === 0;
-  return { screen: over ? SCREEN_OVER : SCREEN_PLAY, best: world.state.score };
+  if (name === 'play') {
+    // Dress the frame with the game's own calls: an oven and a knife ahead, a
+    // corn in the turkey's lane, the farmer close behind, a gold burst.
+    const sideLane = state.lane === 0 ? 2 : 0;
+    world.placeEntity(KIND_OVEN, sideLane, 17);
+    world.placeEntity(KIND_KNIFE_LOW, 1, 12);
+    world.placeEntity(KIND_CORN, state.lane, 7);
+    state.farmerGap = 5.2;
+    state.combo = Math.max(state.combo, 3);
+    state.comboTimer = 2.5;
+    world.burst(LANES[state.lane], 1.1, -state.distance - 7, 0xf2c94c, 20, 2.6);
+    world.burst(state.x, 0.2, -state.distance, 0xc9a86a, 8, 1.4);
+    state.callout = 'CLOSE CALL! x3';
+    state.calloutUntil = state.elapsed + 30;
+    state.message = 'Oven left, knife centre — jump it and grab the corn!';
+    return { screen: SCREEN_PLAY, best: Math.floor(state.score) };
+  }
+  // End: make sure the turkey is caught, even if the short-horizon pilot survived.
+  if (!state.over) {
+    state.farmerGap = 2.4;
+    world.step(STEP, { direction: 0, jump: false, duck: false }, false);
+  }
+  return { screen: SCREEN_OVER, best: Math.floor(state.score) };
 }

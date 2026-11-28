@@ -1,171 +1,815 @@
-// Drawing only: the world's state and the current screen in, pixels out. The 1280x720 playfield
-// is scaled to fit the window and centred, the margin filled with the backdrop colour. Flat
-// shapes (a turkey, carving knives, corn cobs), canvas text for the HUD and the panels. Text that holds a number is
-// rebuilt only when the number changes, so a frame allocates nothing.
-import { FIELD, FONT, LIVES, PALETTE } from './config.js';
-import { KIND_CORN } from './world.js';
+// The 3D renderer: builds the farm track, the turkey, the farmer, the hazards
+// and pickups from Three.js primitives, moves the camera behind the turkey, and
+// keeps the dense-but-tidy DOM HUD in step with the world state. Nothing here
+// knows the rules; it only paints what the world says is there.
+import * as THREE from 'three';
+import { GOALS, LANES, STAGES, WIN_DISTANCE } from './config.js';
+import { KIND_CORN, KIND_KNIFE_HIGH, KIND_KNIFE_LOW, KIND_OVEN, KIND_PIE } from './world.js';
 
-export const SCREEN_TITLE = 'title';
-export const SCREEN_PLAY = 'play';
-export const SCREEN_PAUSED = 'paused';
-export const SCREEN_OVER = 'over';
+export const SCREEN_TITLE = 0;
+export const SCREEN_PLAY = 1;
+export const SCREEN_PAUSED = 2;
+export const SCREEN_OVER = 3;
 
-/** The panel's width; its height grows with its lines: room for the title, the lines and the prompt. */
-const PANEL = { width: 600, top: 134, line: 34, bottom: 70 };
-const LIFE_SIZE = 20;
-const LIFE_GAP = 8;
+const RECYCLE_SPAN = 220; // metres of environment that recycle ahead of the turkey
 
-function cachedLabel(prefix) {
-  let value = -1;
-  let text = '';
-  return function label(next) {
-    if (next !== value) {
-      value = next;
-      text = prefix + next;
-    }
-    return text;
-  };
+function lambert(color, extra = {}) {
+  return new THREE.MeshLambertMaterial({ color, ...extra });
 }
 
+function box(w, h, d, material) {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+  mesh.castShadow = false;
+  return mesh;
+}
+
+function sphere(r, material, sx = 1, sy = 1, sz = 1) {
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 10), material);
+  mesh.scale.set(sx, sy, sz);
+  return mesh;
+}
+
+function cone(r, h, material) {
+  return new THREE.Mesh(new THREE.ConeGeometry(r, h, 8), material);
+}
+
+function cylinder(rt, rb, h, material, segments = 10) {
+  return new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, segments), material);
+}
+
+/** A grass-and-dirt ground texture drawn once on a canvas: no image files. */
+function groundTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#6f9e4a';
+  ctx.fillRect(0, 0, 256, 256);
+  // Grass speckles.
+  for (let i = 0; i < 900; i += 1) {
+    ctx.fillStyle = ['#5d8a3c', '#7fae55', '#679548', '#86b25e'][i % 4];
+    ctx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+  }
+  // The dirt track down the middle (the lanes live here).
+  ctx.fillStyle = '#9a7b4f';
+  ctx.fillRect(88, 0, 80, 256);
+  ctx.fillStyle = '#8a6b46';
+  ctx.fillRect(96, 0, 64, 256);
+  for (let i = 0; i < 260; i += 1) {
+    ctx.fillStyle = ['#7a5f3d', '#a5855c', '#6b5238'][i % 3];
+    ctx.fillRect(92 + Math.random() * 72, Math.random() * 256, 3, 2);
+  }
+  // Lane dashes.
+  ctx.fillStyle = '#e8d9a8';
+  for (let y = 0; y < 256; y += 64) {
+    ctx.fillRect(126, y, 4, 28);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(1, 220);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+function buildTurkey() {
+  const brown = lambert(0x8a5230);
+  const darkBrown = lambert(0x6b3f24);
+  const cream = lambert(0xd8cdb4);
+  const orange = lambert(0xe8762b);
+  const red = lambert(0xe5534b);
+  const black = lambert(0x1a1a1a);
+  const tailColors = [lambert(0xa0522d), lambert(0xd2691e), lambert(0xe8a33c)];
+
+  const group = new THREE.Group();
+  const body = sphere(0.55, brown, 1, 0.88, 1.15);
+  body.position.y = 0.78;
+  group.add(body);
+  const head = sphere(0.3, cream);
+  head.position.set(0, 1.32, -0.52);
+  group.add(head);
+  const beak = cone(0.11, 0.34, orange);
+  beak.rotation.x = -Math.PI / 2;
+  beak.position.set(0, 1.28, -0.86);
+  group.add(beak);
+  const wattle = sphere(0.09, red, 1, 1.4, 1);
+  wattle.position.set(0, 1.12, -0.78);
+  group.add(wattle);
+  const eyeL = sphere(0.05, black);
+  eyeL.position.set(-0.14, 1.4, -0.72);
+  group.add(eyeL);
+  const eyeR = sphere(0.05, black);
+  eyeR.position.set(0.14, 1.4, -0.72);
+  group.add(eyeR);
+  // Tail feathers fanned at the back.
+  const tail = new THREE.Group();
+  for (let i = -2; i <= 2; i += 1) {
+    const feather = sphere(0.16, tailColors[Math.abs(i) % 3], 1, 1.9, 0.45);
+    feather.position.set(i * 0.22, 0.55 + Math.abs(i) * -0.06, 0.62);
+    feather.rotation.x = -0.5 - Math.abs(i) * 0.08;
+    feather.rotation.z = i * 0.22;
+    tail.add(feather);
+  }
+  tail.position.y = 0.55;
+  group.add(tail);
+  // Wings.
+  const wingL = sphere(0.3, darkBrown, 0.35, 0.8, 1.1);
+  wingL.position.set(-0.52, 0.85, -0.05);
+  group.add(wingL);
+  const wingR = sphere(0.3, darkBrown, 0.35, 0.8, 1.1);
+  wingR.position.set(0.52, 0.85, -0.05);
+  group.add(wingR);
+  // Legs.
+  const legL = cylinder(0.05, 0.05, 0.5, orange, 6);
+  legL.position.set(-0.2, 0.25, 0);
+  group.add(legL);
+  const legR = cylinder(0.05, 0.05, 0.5, orange, 6);
+  legR.position.set(0.2, 0.25, 0);
+  group.add(legR);
+  group.userData = { wingL, wingR, legL, legR, body, tail };
+  return group;
+}
+
+function buildFarmer() {
+  const skin = lambert(0xe8b88a);
+  const shirt = lambert(0xc0392b);
+  const overalls = lambert(0x2e4a7a);
+  const straw = lambert(0xe8c95a);
+  const dark = lambert(0x3a2a1a);
+  const group = new THREE.Group();
+  const legL = box(0.22, 0.7, 0.22, overalls);
+  legL.position.set(-0.16, 0.35, 0);
+  group.add(legL);
+  const legR = box(0.22, 0.7, 0.22, overalls);
+  legR.position.set(0.16, 0.35, 0);
+  group.add(legR);
+  const body = box(0.62, 0.62, 0.36, shirt);
+  body.position.y = 1.0;
+  group.add(body);
+  const straps = box(0.5, 0.5, 0.38, overalls);
+  straps.position.y = 0.92;
+  group.add(straps);
+  const armL = box(0.16, 0.6, 0.16, shirt);
+  armL.position.set(-0.42, 1.0, 0);
+  group.add(armL);
+  const armR = box(0.16, 0.6, 0.16, shirt);
+  armR.position.set(0.42, 1.0, 0);
+  group.add(armR);
+  const head = sphere(0.26, skin);
+  head.position.y = 1.55;
+  group.add(head);
+  const nose = sphere(0.06, skin);
+  nose.position.set(0, 1.52, -0.26);
+  group.add(nose);
+  const hatTop = cylinder(0.2, 0.24, 0.18, straw, 10);
+  hatTop.position.y = 1.78;
+  group.add(hatTop);
+  const hatBrim = cylinder(0.42, 0.42, 0.04, straw, 12);
+  hatBrim.position.y = 1.7;
+  group.add(hatBrim);
+  const bootL = box(0.24, 0.14, 0.4, dark);
+  bootL.position.set(-0.16, 0.07, -0.05);
+  group.add(bootL);
+  const bootR = box(0.24, 0.14, 0.4, dark);
+  bootR.position.set(0.16, 0.07, -0.05);
+  group.add(bootR);
+  group.userData = { legL, legR, armL, armR };
+  return group;
+}
+
+function buildOven() {
+  const metal = lambert(0x3a3a42);
+  const darkMetal = lambert(0x23232a);
+  const glow = new THREE.MeshLambertMaterial({ color: 0xff7a1a, emissive: 0xff5a00, emissiveIntensity: 1.6 });
+  const group = new THREE.Group();
+  const body = box(1.9, 2.1, 1.2, metal);
+  body.position.y = 1.05;
+  group.add(body);
+  const doorFrame = box(1.6, 1.3, 0.04, darkMetal);
+  doorFrame.position.set(0, 0.95, 0.6);
+  group.add(doorFrame);
+  const door = box(1.4, 1.1, 0.08, glow);
+  door.position.set(0, 0.95, 0.62);
+  group.add(door);
+  const top = box(2.0, 0.18, 1.3, darkMetal);
+  top.position.y = 2.18;
+  group.add(top);
+  const chimney = box(0.3, 0.7, 0.3, darkMetal);
+  chimney.position.set(0.6, 2.6, -0.2);
+  group.add(chimney);
+  const knob = cylinder(0.09, 0.09, 0.1, darkMetal, 8);
+  knob.rotation.x = Math.PI / 2;
+  knob.position.set(-0.6, 1.75, 0.62);
+  group.add(knob);
+  const knob2 = knob.clone();
+  knob2.position.x = 0.6;
+  group.add(knob2);
+  group.userData = { door };
+  return group;
+}
+
+function buildKnife() {
+  const steel = new THREE.MeshLambertMaterial({ color: 0xd8dde6, emissive: 0x223344, emissiveIntensity: 0.4 });
+  const handle = lambert(0x7a4a26);
+  const group = new THREE.Group();
+  const blade = box(0.28, 0.06, 1.9, steel);
+  group.add(blade);
+  const tip = cone(0.14, 0.5, steel);
+  tip.rotation.x = -Math.PI / 2;
+  tip.position.z = -1.15;
+  group.add(tip);
+  const grip = box(0.3, 0.12, 0.55, handle);
+  grip.position.z = 1.1;
+  group.add(grip);
+  return group;
+}
+
+function buildCorn() {
+  const yellow = lambert(0xf2c94c);
+  const green = lambert(0x4a7d3a);
+  const group = new THREE.Group();
+  const cob = cylinder(0.22, 0.22, 0.85, yellow, 10);
+  group.add(cob);
+  const tip = sphere(0.22, yellow, 1, 0.7, 1);
+  tip.position.y = 0.45;
+  group.add(tip);
+  const huskL = cone(0.16, 0.6, green);
+  huskL.position.set(-0.22, -0.35, 0);
+  huskL.rotation.z = 0.5;
+  group.add(huskL);
+  const huskR = cone(0.16, 0.6, green);
+  huskR.position.set(0.22, -0.35, 0);
+  huskR.rotation.z = -0.5;
+  group.add(huskR);
+  return group;
+}
+
+function buildPie() {
+  const crust = lambert(0x8a5a2b);
+  const filling = lambert(0xc0392b);
+  const cream = lambert(0xfff3d6);
+  const group = new THREE.Group();
+  const base = cylinder(0.42, 0.36, 0.22, crust, 12);
+  group.add(base);
+  const top = cylinder(0.36, 0.36, 0.08, filling, 12);
+  top.position.y = 0.14;
+  group.add(top);
+  const dollop = sphere(0.12, cream, 1, 0.7, 1);
+  dollop.position.y = 0.24;
+  group.add(dollop);
+  return group;
+}
+
+function buildTree() {
+  const trunk = lambert(0x6b4a2a);
+  const leaves = lambert(0x3d6b2f);
+  const group = new THREE.Group();
+  const trunkMesh = cylinder(0.18, 0.26, 1.6, trunk, 8);
+  trunkMesh.position.y = 0.8;
+  group.add(trunkMesh);
+  const c1 = cone(1.5, 2.6, leaves);
+  c1.position.y = 2.6;
+  group.add(c1);
+  const c2 = cone(1.1, 2.0, leaves);
+  c2.position.y = 4.0;
+  group.add(c2);
+  return group;
+}
+
+function buildFenceSegment() {
+  const wood = lambert(0x8a6b46);
+  const group = new THREE.Group();
+  for (let i = 0; i < 3; i += 1) {
+    const post = box(0.18, 1.3, 0.18, wood);
+    post.position.set(0, 0.65, -4 + i * 4);
+    group.add(post);
+  }
+  for (const y of [0.5, 1.0]) {
+    const rail = box(0.1, 0.12, 8.4, wood);
+    rail.position.set(0, y, 0);
+    group.add(rail);
+  }
+  return group;
+}
+
+function buildBarn() {
+  const red = lambert(0x9e2b25);
+  const roof = lambert(0x5a3a28);
+  const group = new THREE.Group();
+  const body = box(9, 5, 7, red);
+  body.position.y = 2.5;
+  group.add(body);
+  const roofMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 3.6, 3.2, 4, 1), roof);
+  roofMesh.rotation.y = Math.PI / 4;
+  roofMesh.scale.set(1.35, 1, 1.05);
+  roofMesh.position.y = 6.4;
+  group.add(roofMesh);
+  const door = box(2.4, 3.2, 0.1, lambert(0x5a3a28));
+  door.position.set(0, 1.6, 3.55);
+  group.add(door);
+  return group;
+}
+
+function buildCloud() {
+  const white = new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.85 });
+  const group = new THREE.Group();
+  for (let i = 0; i < 4; i += 1) {
+    const puff = sphere(1.6 + Math.random() * 1.4, white, 1.4, 0.7, 1);
+    puff.position.set((i - 1.5) * 2.2, Math.random() * 0.8, Math.random() * 1.5);
+    group.add(puff);
+  }
+  return group;
+}
+
+/** The particle shader: one THREE.Points, per-particle size, colour and alpha. */
+const PARTICLE_VERTEX = `
+  attribute float psize;
+  attribute vec3 pcolor;
+  attribute float palpha;
+  varying vec3 vColor;
+  varying float vAlpha;
+  void main() {
+    vColor = pcolor;
+    vAlpha = palpha;
+    vec4 mv = modelViewMatrix * vec4(position, 1.0);
+    gl_PointSize = psize * (280.0 / -mv.z);
+    gl_Position = projectionMatrix * mv;
+  }
+`;
+const PARTICLE_FRAGMENT = `
+  varying vec3 vColor;
+  varying float vAlpha;
+  void main() {
+    vec2 uv = gl_PointCoord - 0.5;
+    if (dot(uv, uv) > 0.25) discard;
+    gl_FragColor = vec4(vColor, vAlpha);
+  }
+`;
+
+const PARTICLE_CAP = 320;
+
 export function createRenderer(canvas) {
-  const context = canvas.getContext('2d');
-  const view = { scale: 1, x: 0, y: 0 };
-  const scoreLabel = cachedLabel('Score ');
-  const levelLabel = cachedLabel('Level ');
-  const finalLabel = cachedLabel('Score ');
-  const bestLabel = cachedLabel('Best ');
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(STAGES[0].sky);
+  scene.fog = new THREE.Fog(STAGES[0].fog, 45, 170);
+  const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 400);
+  const hemi = new THREE.HemisphereLight(0xbfd9ff, 0x6b7a4a, 0.95);
+  scene.add(hemi);
+  const sun = new THREE.DirectionalLight(0xfff2d0, 1.2);
+  sun.position.set(25, 55, 35);
+  scene.add(sun);
+  scene.add(sun.target);
+
+  // Ground: one long static plane, grass with a dirt track down the middle.
+  const groundMat = new THREE.MeshLambertMaterial({ map: groundTexture() });
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(70, 2300), groundMat);
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.set(0, 0, -1050);
+  scene.add(ground);
+
+  // Environment pools that recycle ahead of the turkey as it runs.
+  const fences = [];
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 22; i += 1) {
+      const segment = buildFenceSegment();
+      segment.position.set(side * 4.6, 0, 12 - i * 10);
+      scene.add(segment);
+      fences.push(segment);
+    }
+  }
+  const trees = [];
+  for (let i = 0; i < 26; i += 1) {
+    const tree = buildTree();
+    const side = i % 2 === 0 ? -1 : 1;
+    tree.position.set(side * (8 + Math.random() * 22), 0, -Math.random() * RECYCLE_SPAN);
+    tree.scale.setScalar(0.8 + Math.random() * 0.9);
+    scene.add(tree);
+    trees.push(tree);
+  }
+  const hayBales = [];
+  for (let i = 0; i < 10; i += 1) {
+    const bale = cylinder(0.7, 0.7, 1.1, lambert(0xd8b25a), 10);
+    bale.rotation.z = Math.PI / 2;
+    const side = i % 2 === 0 ? -1 : 1;
+    bale.position.set(side * (5.6 + Math.random() * 3), 0.7, -Math.random() * RECYCLE_SPAN);
+    scene.add(bale);
+    hayBales.push(bale);
+  }
+  const pumpkins = [];
+  for (let i = 0; i < 12; i += 1) {
+    const pumpkin = sphere(0.45, lambert(0xe8762b), 1, 0.85, 1);
+    const side = i % 2 === 0 ? -1 : 1;
+    pumpkin.position.set(side * (5.2 + Math.random() * 6), 0.38, -Math.random() * RECYCLE_SPAN);
+    scene.add(pumpkin);
+    pumpkins.push(pumpkin);
+  }
+  const clouds = [];
+  for (let i = 0; i < 8; i += 1) {
+    const cloud = buildCloud();
+    cloud.position.set((Math.random() - 0.5) * 120, 26 + Math.random() * 14, -Math.random() * 300);
+    scene.add(cloud);
+    clouds.push(cloud);
+  }
+  // Barns along the way and the Freedom Forest wall at the finish.
+  const barn1 = buildBarn();
+  barn1.position.set(-20, 0, -120);
+  scene.add(barn1);
+  const barn2 = buildBarn();
+  barn2.position.set(22, 0, -720);
+  barn2.rotation.y = Math.PI;
+  scene.add(barn2);
+  const forestMat = lambert(0x2d5a24);
+  for (let i = 0; i < 24; i += 1) {
+    const tree = buildTree();
+    tree.material = forestMat;
+    tree.position.set(-34 + i * 3, 0, -1002 - (i % 2) * 6);
+    tree.scale.setScalar(1.6);
+    scene.add(tree);
+  }
+  // A wooden sign at the forest edge.
+  const signCanvas = document.createElement('canvas');
+  signCanvas.width = 512;
+  signCanvas.height = 128;
+  const signCtx = signCanvas.getContext('2d');
+  signCtx.fillStyle = '#5a3a28';
+  signCtx.fillRect(0, 0, 512, 128);
+  signCtx.fillStyle = '#fff3d6';
+  signCtx.font = 'bold 64px system-ui, sans-serif';
+  signCtx.textAlign = 'center';
+  signCtx.textBaseline = 'middle';
+  signCtx.fillText('FREEDOM FOREST', 256, 66);
+  const signTexture = new THREE.CanvasTexture(signCanvas);
+  signTexture.colorSpace = THREE.SRGBColorSpace;
+  const sign = new THREE.Mesh(
+    new THREE.PlaneGeometry(7, 1.75),
+    new THREE.MeshLambertMaterial({ map: signTexture }),
+  );
+  sign.position.set(0, 3.2, -996);
+  scene.add(sign);
+  const signPostL = box(0.3, 3.2, 0.3, lambert(0x5a3a28));
+  signPostL.position.set(-3, 1.6, -996);
+  scene.add(signPostL);
+  const signPostR = box(0.3, 3.2, 0.3, lambert(0x5a3a28));
+  signPostR.position.set(3, 1.6, -996);
+  scene.add(signPostR);
+
+  const turkey = buildTurkey();
+  scene.add(turkey);
+  const farmer = buildFarmer();
+  scene.add(farmer);
+
+  // Entity meshes, one per live entity, keyed by the entity's id.
+  const entityMeshes = new Map();
+  function buildEntityMesh(kind) {
+    if (kind === KIND_OVEN) return buildOven();
+    if (kind === KIND_KNIFE_LOW || kind === KIND_KNIFE_HIGH) return buildKnife();
+    if (kind === KIND_CORN) return buildCorn();
+    return buildPie();
+  }
+  function entityHeight(kind) {
+    if (kind === KIND_KNIFE_LOW) return 0.5;
+    if (kind === KIND_KNIFE_HIGH) return 1.65;
+    if (kind === KIND_CORN || kind === KIND_PIE) return 1.05;
+    return 0;
+  }
+
+  // Particles: one Points cloud, refilled from the world's particle pool.
+  const particleGeo = new THREE.BufferGeometry();
+  const particlePos = new Float32Array(PARTICLE_CAP * 3);
+  const particleCol = new Float32Array(PARTICLE_CAP * 3);
+  const particleSize = new Float32Array(PARTICLE_CAP);
+  const particleAlpha = new Float32Array(PARTICLE_CAP);
+  particleGeo.setAttribute('position', new THREE.BufferAttribute(particlePos, 3));
+  particleGeo.setAttribute('pcolor', new THREE.BufferAttribute(particleCol, 3));
+  particleGeo.setAttribute('psize', new THREE.BufferAttribute(particleSize, 1));
+  particleGeo.setAttribute('palpha', new THREE.BufferAttribute(particleAlpha, 1));
+  const particleMat = new THREE.ShaderMaterial({
+    vertexShader: PARTICLE_VERTEX,
+    fragmentShader: PARTICLE_FRAGMENT,
+    transparent: true,
+    depthWrite: false,
+  });
+  const particlePoints = new THREE.Points(particleGeo, particleMat);
+  particlePoints.frustumCulled = false;
+  scene.add(particlePoints);
+  const tmpColor = new THREE.Color();
+
+  // Speed lines: thin streaks that rush past at the screen edges when fast.
+  const speedLineMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0 });
+  const speedLines = [];
+  for (let i = 0; i < 24; i += 1) {
+    const line = box(0.03, 0.03, 2.6, speedLineMat);
+    line.position.set((Math.random() - 0.5) * 16, 0.5 + Math.random() * 5.5, -Math.random() * 60);
+    scene.add(line);
+    speedLines.push(line);
+  }
+
+  // ---- DOM HUD ----
+  const $ = (id) => document.getElementById(id);
+  const hud = {
+    distance: $('hud-distance'),
+    stage: $('hud-stage'),
+    score: $('hud-score'),
+    best: $('hud-best'),
+    farmerGap: $('hud-farmer-gap'),
+    farmerFill: $('hud-farmer-fill'),
+    farmerState: $('hud-farmer-state'),
+    lives: $('hud-lives'),
+    corn: $('hud-corn'),
+    pie: $('hud-pie'),
+    speedNum: $('hud-speed-num'),
+    speedFill: $('hud-speed-fill'),
+    progressFill: $('hud-progress-fill'),
+    progressTurkey: $('hud-progress-turkey'),
+    progressFarmer: $('hud-progress-farmer'),
+    combo: $('hud-combo'),
+    message: $('hud-message'),
+    callout: $('hud-callout'),
+    gaugeSpeed: $('gauge-speed'),
+    gaugeCombo: $('gauge-combo'),
+    gaugeCorn: $('gauge-corn'),
+    gaugePie: $('gauge-pie'),
+    gaugeFarmer: $('gauge-farmer'),
+    lightJump: $('light-jump'),
+    lightDuck: $('light-duck'),
+    lightHurt: $('light-hurt'),
+    screenTitle: $('screen-title'),
+    screenPause: $('screen-pause'),
+    screenOver: $('screen-over'),
+    titleBest: $('title-best'),
+    overTitle: $('over-title'),
+    overScore: $('over-score'),
+    overBest: $('over-best'),
+    overReason: $('over-reason'),
+    overGoals: $('over-goals'),
+    goalsList: $('hud-goals'),
+  };
+  // Build the goals checklist once from the config.
+  const goalRows = GOALS.map((goal) => {
+    const li = document.createElement('li');
+    li.className = 'goal';
+    li.innerHTML = '<span class="goal-check">○</span><span class="goal-label"></span><span class="goal-progress"></span>';
+    li.querySelector('.goal-label').textContent = goal.label;
+    hud.goalsList.appendChild(li);
+    return { li, check: li.querySelector('.goal-check'), progress: li.querySelector('.goal-progress') };
+  });
+  const seen = new Map();
+  function setText(el, value) {
+    if (!el) return;
+    if (seen.get(el) !== value) {
+      seen.set(el, value);
+      el.textContent = value;
+    }
+  }
+  function setWidth(el, percent) {
+    if (!el) return;
+    const value = `${Math.max(0, Math.min(100, percent)).toFixed(1)}%`;
+    if (seen.get(el) !== value) {
+      seen.set(el, value);
+      el.style.width = value;
+    }
+  }
+  function setLeft(el, percent) {
+    if (!el) return;
+    const value = `${Math.max(0, Math.min(100, percent)).toFixed(1)}%`;
+    if (seen.get(el) !== value) {
+      seen.set(el, value);
+      el.style.left = value;
+    }
+  }
+  function setClass(el, name, on) {
+    if (!el) return;
+    const key = `${el.id}:${name}`;
+    if (seen.get(key) !== on) {
+      seen.set(key, on);
+      el.classList.toggle(name, on);
+    }
+  }
+
+  let shakeTime = 0;
+  let lastCallout = null;
+  const skyColor = new THREE.Color(STAGES[0].sky);
+  const fogColor = new THREE.Color(STAGES[0].fog);
+
+  function updateHud(state, screen, best, goals) {
+    const dist = Math.floor(state.distance);
+    setText(hud.distance, `${dist} m`);
+    setText(hud.stage, STAGES[state.stageIndex].name);
+    setText(hud.score, Math.floor(state.score).toLocaleString('en-US'));
+    setText(hud.best, `BEST ${Math.floor(best).toLocaleString('en-US')}`);
+    setText(hud.farmerGap, `${state.farmerGap.toFixed(1)} m`);
+    setWidth(hud.farmerFill, (1 - state.farmerGap / 16) * 100);
+    setText(hud.farmerState, state.farmerGap < 6 ? 'LUNGING!' : state.farmerGap < 10 ? 'CLOSING IN' : 'FALLING BACK');
+    setClass(hud.farmerState, 'danger', state.farmerGap < 6);
+    setText(hud.lives, '♥'.repeat(state.lives) + '♡'.repeat(Math.max(0, 3 - state.lives)));
+    setText(hud.corn, `${state.cornCollected}`);
+    setText(hud.pie, `${state.pieCollected}`);
+    const kmh = Math.round(state.speed * 3.6);
+    setText(hud.speedNum, `${kmh}`);
+    setWidth(hud.speedFill, (state.speed / 23) * 100);
+    setWidth(hud.progressFill, (dist / WIN_DISTANCE) * 100);
+    setLeft(hud.progressTurkey, (dist / WIN_DISTANCE) * 100);
+    setLeft(hud.progressFarmer, Math.max(0, (dist - state.farmerGap) / WIN_DISTANCE) * 100);
+    setText(hud.combo, state.combo > 1 ? `COMBO x${state.combo}` : '');
+    setText(hud.message, state.message);
+    setText(hud.gaugeSpeed, `${kmh}`);
+    setText(hud.gaugeCombo, state.combo > 1 ? `x${state.combo}` : '—');
+    setText(hud.gaugeCorn, `${state.cornCollected}`);
+    setText(hud.gaugePie, `${state.pieCollected}`);
+    setText(hud.gaugeFarmer, `${state.farmerGap.toFixed(1)}m`);
+    setClass(hud.lightJump, 'on', state.y === 0 && !state.ducking);
+    setClass(hud.lightDuck, 'on', state.ducking);
+    setClass(hud.lightHurt, 'on', state.invulnerable > 0);
+    // Goals checklist.
+    for (let i = 0; i < goals.length; i += 1) {
+      const row = goalRows[i];
+      const goal = goals[i];
+      setText(row.check, goal.done ? '✓' : '○');
+      setText(row.progress, `${goal.progress}/${goal.target}`);
+      setClass(row.li, 'done', goal.done);
+    }
+    // Big centre callout, re-triggered when it changes.
+    if (state.callout !== lastCallout) {
+      lastCallout = state.callout;
+      if (state.callout) {
+        hud.callout.textContent = state.callout;
+        hud.callout.classList.remove('pop');
+        void hud.callout.offsetWidth; // restart the animation
+        hud.callout.classList.add('pop');
+        hud.callout.style.opacity = '1';
+      } else {
+        hud.callout.style.opacity = '0';
+      }
+    }
+    // Screens.
+    setClass(hud.screenTitle, 'hidden', screen !== SCREEN_TITLE);
+    setClass(hud.screenPause, 'hidden', screen !== SCREEN_PAUSED);
+    setClass(hud.screenOver, 'hidden', screen !== SCREEN_OVER);
+    if (screen === SCREEN_TITLE) setText(hud.titleBest, `BEST ${Math.floor(best).toLocaleString('en-US')}`);
+    if (screen === SCREEN_OVER) {
+      setText(hud.overTitle, state.won ? 'ESCAPED!' : 'CAUGHT!');
+      setText(hud.overScore, `SCORE ${Math.floor(state.score).toLocaleString('en-US')}`);
+      setText(hud.overBest, `BEST ${Math.floor(best).toLocaleString('en-US')}`);
+      setText(hud.overReason, state.won
+        ? 'The turkey reached Freedom Forest — Thanksgiving is cancelled!'
+        : 'The farmer caught the turkey. Dinner is served... almost.');
+      const done = goals.filter((g) => g.done).length;
+      setText(hud.overGoals, `GOALS ${done}/${goals.length}  ·  DISTANCE ${dist} m  ·  CORN ${state.cornCollected}  ·  PIE ${state.pieCollected}`);
+    }
+  }
 
   function resize() {
-    const ratio = window.devicePixelRatio || 1;
-    const width = Math.round(window.innerWidth * ratio);
-    const height = Math.round(window.innerHeight * ratio);
-    canvas.width = width;
-    canvas.height = height;
-    view.scale = Math.min(width / FIELD.width, height / FIELD.height);
-    view.x = (width - FIELD.width * view.scale) / 2;
-    view.y = (height - FIELD.height * view.scale) / 2;
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    renderer.setSize(width, height, false);
+    camera.aspect = width / height;
+    camera.updateProjectionMatrix();
   }
+  resize();
+  window.addEventListener('resize', resize);
 
-  const fonts = new Map();
-  function text(value, x, y, size, color, align) {
-    if (!fonts.has(size)) fonts.set(size, `${size}px ${FONT}`);
-    context.font = fonts.get(size);
-    context.fillStyle = color;
-    context.textAlign = align;
-    context.fillText(value, x, y);
-  }
-
-  /** A falling carving knife, point down: a flat blade over a brown handle, as wide as its box. */
-  function drawKnife(item) {
-    const handle = item.height * 0.35;
-    context.fillStyle = PALETTE.handle;
-    context.fillRect(item.x + item.width * 0.4, item.y, item.width * 0.2, handle);
-    context.fillStyle = PALETTE.knife;
-    context.beginPath();
-    context.moveTo(item.x, item.y + handle);
-    context.lineTo(item.x + item.width, item.y + handle);
-    context.lineTo(item.x + item.width / 2, item.y + item.height);
-    context.closePath();
-    context.fill();
-  }
-
-  /** The turkey: a flat brown body under a fan of three tail colours, a small head and a red wattle. */
-  function drawTurkey(player) {
-    const cx = player.x + player.width / 2;
-    const base = player.y + player.height;
-    for (let index = 0; index < 3; index += 1) {
-      context.fillStyle = PALETTE.tail[index];
-      context.beginPath();
-      context.arc(cx, base - 10, player.width * (0.62 - index * 0.12), Math.PI, 0);
-      context.fill();
+  function recycle(list, turkeyZ, span, randomizeX) {
+    for (const item of list) {
+      if (item.position.z > turkeyZ + 15) {
+        item.position.z -= span;
+        if (randomizeX) {
+          const side = item.position.x < 0 ? -1 : 1;
+          item.position.x = side * (8 + Math.random() * 22);
+        }
+      }
     }
-    context.fillStyle = PALETTE.player;
-    context.beginPath();
-    context.ellipse(cx, base - 12, player.width * 0.32, player.height * 0.75, 0, 0, Math.PI * 2);
-    context.fill();
-    context.fillStyle = PALETTE.head;
-    context.fillRect(cx - 7, base - 46, 14, 18);
-    context.fillStyle = PALETTE.wattle;
-    context.fillRect(cx + 2, base - 32, 6, 10);
   }
 
-  function drawField(state) {
-    context.fillStyle = PALETTE.sky;
-    context.fillRect(0, 0, FIELD.width, FIELD.height);
-    context.fillStyle = PALETTE.ground;
-    context.fillRect(0, FIELD.groundY, FIELD.width, FIELD.height - FIELD.groundY);
+  /** Paint one frame: the 3D scene, then the HUD for the screen the game is on. */
+  function draw(state, screen, best, goals, time) {
+    const turkeyZ = -state.distance;
+    // Stage colours drift toward the current stage's palette.
+    const stage = STAGES[state.stageIndex];
+    skyColor.lerp(new THREE.Color(stage.sky), 0.02);
+    fogColor.lerp(new THREE.Color(stage.fog), 0.02);
+    scene.background = skyColor;
+    scene.fog.color = fogColor;
+    groundMat.color.setHex(stage.ground);
 
-    const items = state.items;
-    for (let index = 0; index < items.length; index += 1) {
-      const item = items[index];
-      if (!item.active) continue;
-      if (item.kind === KIND_CORN) {
-        context.fillStyle = PALETTE.corn;
-        context.beginPath();
-        context.ellipse(item.x + item.width / 2, item.y + item.height / 2, item.width / 3, item.height / 2, 0, 0, Math.PI * 2);
-        context.fill();
-      } else {
-        drawKnife(item);
+    // Camera behind the turkey, with a shake that decays after a hit.
+    shakeTime = Math.max(0, shakeTime - 0.016);
+    const shakeX = shakeTime > 0 ? (Math.random() - 0.5) * shakeTime * 0.9 : 0;
+    const shakeY = shakeTime > 0 ? (Math.random() - 0.5) * shakeTime * 0.6 : 0;
+    camera.position.set(state.x * 0.45 + shakeX, 4.4 + state.y * 0.15 + shakeY, turkeyZ + 8.6);
+    camera.lookAt(state.x * 0.6, 1.1, turkeyZ - 13);
+    sun.position.set(state.x + 25, 55, turkeyZ + 30);
+    sun.target.position.set(state.x, 0, turkeyZ - 20);
+
+    // Turkey: run cycle, lean, jump pitch, duck squash, invulnerable blink.
+    const runPhase = state.elapsed * 12;
+    turkey.position.set(state.x, state.y + Math.abs(Math.sin(runPhase)) * 0.07, turkeyZ);
+    turkey.rotation.z = -(LANES[state.lane] - state.x) * 0.1;
+    turkey.rotation.x = state.y > 0 ? -0.12 : 0;
+    turkey.scale.y = state.ducking ? 0.62 : 1;
+    turkey.visible = state.invulnerable === 0 || Math.floor(state.invulnerable * 10) % 2 === 1;
+    const ud = turkey.userData;
+    ud.legL.rotation.x = Math.sin(runPhase) * 0.75;
+    ud.legR.rotation.x = -Math.sin(runPhase) * 0.75;
+    const flap = state.y > 0 ? 0.6 + Math.sin(state.elapsed * 22) * 0.5 : 0;
+    ud.wingL.rotation.z = flap;
+    ud.wingR.rotation.z = -flap;
+
+    // Farmer: chases behind, lunges when close.
+    const farmerZ = turkeyZ + state.farmerGap;
+    farmer.position.set(state.x * 0.7, 0, farmerZ);
+    const fPhase = state.elapsed * 11;
+    const fd = farmer.userData;
+    const lunging = state.farmerGap < 6;
+    fd.legL.rotation.x = Math.sin(fPhase) * 0.85;
+    fd.legR.rotation.x = -Math.sin(fPhase) * 0.85;
+    fd.armL.rotation.x = lunging ? -1.3 : -Math.sin(fPhase) * 0.85;
+    fd.armR.rotation.x = lunging ? -1.3 : Math.sin(fPhase) * 0.85;
+    farmer.rotation.x = lunging ? 0.28 : 0.06;
+
+    // Entities: create, move, spin, remove.
+    const seenIds = new Set();
+    for (const entity of state.entities) {
+      if (!entity.active) continue;
+      seenIds.add(entity.id);
+      let mesh = entityMeshes.get(entity.id);
+      if (!mesh) {
+        mesh = buildEntityMesh(entity.kind);
+        scene.add(mesh);
+        entityMeshes.set(entity.id, mesh);
+      }
+      const baseY = entityHeight(entity.kind);
+      const bob = (entity.kind === KIND_CORN || entity.kind === KIND_PIE)
+        ? Math.sin(time * 2.4 + entity.id) * 0.14
+        : 0;
+      mesh.position.set(LANES[entity.lane], baseY + bob, entity.z);
+      if (entity.kind === KIND_KNIFE_LOW || entity.kind === KIND_KNIFE_HIGH) {
+        mesh.rotation.y += 0.22;
+      } else if (entity.kind === KIND_CORN || entity.kind === KIND_PIE) {
+        mesh.rotation.y += 0.03;
+      }
+      if (entity.kind === KIND_OVEN) {
+        const glow = mesh.userData.door.material;
+        glow.emissiveIntensity = 1.4 + Math.sin(time * 3 + entity.id) * 0.6;
+      }
+    }
+    for (const [id, mesh] of entityMeshes) {
+      if (!seenIds.has(id)) {
+        scene.remove(mesh);
+        entityMeshes.delete(id);
       }
     }
 
-    const player = state.player;
-    // Blink while invulnerable after a hit: hidden on every other tenth of a second.
-    if (player.invulnerable === 0 || Math.floor(player.invulnerable * 10) % 2 === 1) drawTurkey(player);
+    // Particles.
+    let pCount = 0;
+    for (const p of state.particles) {
+      if (!p.active) continue;
+      const i3 = pCount * 3;
+      particlePos[i3] = p.x;
+      particlePos[i3 + 1] = p.y;
+      particlePos[i3 + 2] = p.z;
+      tmpColor.setHex(p.color);
+      particleCol[i3] = tmpColor.r;
+      particleCol[i3 + 1] = tmpColor.g;
+      particleCol[i3 + 2] = tmpColor.b;
+      particleSize[pCount] = p.size;
+      particleAlpha[pCount] = Math.max(0, p.life / p.maxLife);
+      pCount += 1;
+    }
+    particleGeo.setDrawRange(0, pCount);
+    particleGeo.attributes.position.needsUpdate = true;
+    particleGeo.attributes.pcolor.needsUpdate = true;
+    particleGeo.attributes.psize.needsUpdate = true;
+    particleGeo.attributes.palpha.needsUpdate = true;
+
+    // Speed lines rush past when the turkey is fast.
+    speedLineMat.opacity = Math.max(0, Math.min(0.5, (state.speed - 13) / 18));
+    for (const line of speedLines) {
+      line.position.z += state.speed * 2.2 * 0.016;
+      if (line.position.z > turkeyZ + 10) {
+        line.position.z = turkeyZ - 45 - Math.random() * 40;
+        line.position.x = (Math.random() - 0.5) * 16;
+        line.position.y = 0.5 + Math.random() * 5.5;
+      }
+    }
+
+    // Environment recycling.
+    recycle(fences, turkeyZ, RECYCLE_SPAN, false);
+    recycle(trees, turkeyZ, RECYCLE_SPAN, true);
+    recycle(hayBales, turkeyZ, RECYCLE_SPAN, false);
+    recycle(pumpkins, turkeyZ, RECYCLE_SPAN, false);
+    recycle(clouds, turkeyZ, 300, false);
+    for (const cloud of clouds) cloud.position.x += 0.01;
+
+    updateHud(state, screen, best, goals);
+    renderer.render(scene, camera);
   }
 
-  function drawHud(state) {
-    context.textBaseline = 'top';
-    text(scoreLabel(state.score), 24, 20, 28, PALETTE.text, 'left');
-    text(levelLabel(state.level), FIELD.width / 2, 20, 28, PALETTE.text, 'center');
-    const firstLife = FIELD.width - 24 - LIVES * (LIFE_SIZE + LIFE_GAP) + LIFE_GAP;
-    text('Lives', firstLife - 12, 20, 28, PALETTE.text, 'right');
-    for (let life = 0; life < LIVES; life += 1) {
-      context.fillStyle = life < state.lives ? PALETTE.player : PALETTE.ground;
-      context.fillRect(firstLife + life * (LIFE_SIZE + LIFE_GAP), 24, LIFE_SIZE, LIFE_SIZE);
-    }
-  }
-
-  function drawPanel(title, lines, prompt) {
-    const height = PANEL.top + lines.length * PANEL.line + PANEL.bottom;
-    const x = (FIELD.width - PANEL.width) / 2;
-    const y = (FIELD.height - height) / 2;
-    context.fillStyle = PALETTE.panel;
-    context.fillRect(x, y, PANEL.width, height);
-    context.textBaseline = 'alphabetic';
-    text(title, FIELD.width / 2, y + 78, 48, PALETTE.text, 'center');
-    for (let index = 0; index < lines.length; index += 1) {
-      text(lines[index], FIELD.width / 2, y + PANEL.top + index * PANEL.line, 22, PALETTE.muted, 'center');
-    }
-    text(prompt, FIELD.width / 2, y + height - 40, 24, PALETTE.corn, 'center');
-  }
-
-  const TITLE_LINES = ['Dodge the carving knives. Catch the corn.', 'Move with ← → or A D.  Pause with P.', ''];
-  const PAUSED_LINES = ['The knives will wait for you.'];
-  const OVER_LINES = ['', ''];
-
-  /** Paint one frame: the field, then the HUD or a panel for the screen the game is on. */
-  function draw(state, screen, best) {
-    context.setTransform(1, 0, 0, 1, 0, 0);
-    context.fillStyle = PALETTE.backdrop;
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    context.setTransform(view.scale, 0, 0, view.scale, view.x, view.y);
-    drawField(state);
-    if (screen === SCREEN_TITLE) {
-      TITLE_LINES[2] = bestLabel(best);
-      drawPanel('Turkey Dodge', TITLE_LINES, 'Press Space or click to start');
-      return;
-    }
-    drawHud(state);
-    if (screen === SCREEN_PAUSED) drawPanel('Paused', PAUSED_LINES, 'Press P to resume');
-    else if (screen === SCREEN_OVER) {
-      OVER_LINES[0] = finalLabel(state.score);
-      OVER_LINES[1] = bestLabel(best);
-      drawPanel('Caught for dinner', OVER_LINES, 'Press Space or click to play again');
-    }
-  }
-
-  resize();
-  window.addEventListener('resize', resize);
-  return { draw };
+  return {
+    draw,
+    shake(amount) {
+      shakeTime = Math.max(shakeTime, amount);
+    },
+  };
 }

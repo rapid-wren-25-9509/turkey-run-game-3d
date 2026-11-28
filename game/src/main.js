@@ -1,13 +1,17 @@
-// Boot and the one loop: input is read every frame, the world advances in fixed 1/60 s steps
-// (several in a slow frame, none in a fast one), and the renderer paints what is there. The game
-// moves between four screens: title, play, paused and game over.
+// Boot and the one loop: input is read every frame, the world advances in fixed
+// 1/60 s steps (several in a slow frame, none in a fast one), and the renderer
+// paints what is there. The game moves between four screens: title, play,
+// paused and game over (caught or escaped).
 //
-// ?seed=N fixes the falling pattern. ?shot=start|play|end (with &seed=N) stages that scene
-// instead of running the loop, paints it twice and sets window.__shotReady for a screenshot.
+// ?seed=N fixes the run's random pattern. ?shot=start|play|end (with &seed=N)
+// stages that scene instead of running the loop, paints it and sets
+// window.__shotReady for a screenshot. ?selftest=1 plays 40 seconds with the
+// autopilot and writes the result into the page for a headless check.
 import { BEST_KEY, LIVES, STEP } from './config.js';
 import { createRandom } from './random.js';
-import { createWorld, EVENT_HIT, EVENT_OVER } from './world.js';
-import { ACTION_CONFIRM, ACTION_PAUSE, createInput } from './input.js';
+import { createWorld, EVENT_CORN, EVENT_HIT, EVENT_LAND, EVENT_LUNGE, EVENT_OVER, EVENT_PIE, EVENT_WIN } from './world.js';
+import { ACTION_CONFIRM, ACTION_DUCK, ACTION_JUMP, ACTION_PAUSE, createInput } from './input.js';
+import { createAudio } from './audio.js';
 import { createRenderer, SCREEN_OVER, SCREEN_PAUSED, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
 import { stageShot } from './shots.js';
 
@@ -16,6 +20,7 @@ const MAX_FRAME = 0.25;
 
 const params = new URLSearchParams(window.location.search);
 const shot = params.get('shot');
+const selftest = params.get('selftest');
 const seedParam = Number.parseInt(params.get('seed') ?? '', 10);
 const seed = Number.isInteger(seedParam) ? seedParam : Math.floor(Math.random() * 4294967296);
 
@@ -23,6 +28,7 @@ const canvas = document.getElementById('game');
 const status = document.getElementById('status');
 const world = createWorld(createRandom(seed));
 const renderer = createRenderer(canvas);
+const audio = createAudio();
 
 function readBest() {
   try {
@@ -44,12 +50,49 @@ function runShot(name) {
   const scene = stageShot(name, world);
   let painted = 0;
   function paint() {
-    renderer.draw(world.state, scene.screen, scene.best);
+    renderer.draw(world.state, scene.screen, scene.best, world.goals(), performance.now() / 1000);
     painted += 1;
-    if (painted < 2) requestAnimationFrame(paint);
+    if (painted < 3) requestAnimationFrame(paint);
     else window.__shotReady = true;
   }
   requestAnimationFrame(paint);
+}
+
+function runSelftest() {
+  // Play 40 seconds with a simple pilot and report the outcome in the DOM.
+  const pilot = (state) => {
+    let jump = false;
+    let duck = false;
+    const turkeyZ = -state.distance;
+    for (const entity of state.entities) {
+      if (!entity.active) continue;
+      const ahead = turkeyZ - entity.z;
+      if (ahead < 3 || ahead > 11) continue;
+      if (entity.kind === 1 && state.y === 0) jump = true;
+      if (entity.kind === 2) duck = true;
+    }
+    return { direction: 0, jump, duck };
+  };
+  let events = 0;
+  for (let index = 0; index < 40 / STEP; index += 1) {
+    events |= world.step(STEP, pilot(world.state), false);
+    if (world.state.over) break;
+  }
+  const state = world.state;
+  const report = [
+    `SELFTEST distance=${Math.floor(state.distance)} score=${Math.floor(state.score)}`,
+    `lives=${state.lives} corn=${state.cornCollected} pie=${state.pieCollected}`,
+    `over=${state.over} won=${state.won} events=${events}`,
+    `entities=${state.entities.filter((e) => e.active).length}`,
+  ].join(' | ');
+  const div = document.createElement('div');
+  div.id = 'selftest';
+  div.textContent = report;
+  document.body.appendChild(div);
+  // Also render one frame so a screenshot shows the 3D scene.
+  renderer.draw(state, state.over ? SCREEN_OVER : SCREEN_PLAY, 0, world.goals(), performance.now() / 1000);
+  window.__shotReady = true;
+  console.log(report);
 }
 
 function runGame() {
@@ -65,10 +108,12 @@ function runGame() {
   }
 
   function startGame() {
+    audio.unlock();
+    audio.click();
     world.reset();
     accumulator = 0;
     screen = SCREEN_PLAY;
-    announce(`Playing. ${LIVES} lives.`);
+    announce(`Playing. ${LIVES} lives. Run to Freedom Forest, 1000 metres.`);
   }
 
   function endGame() {
@@ -77,7 +122,13 @@ function runGame() {
       best = world.state.score;
       saveBest(best);
     }
-    announce(`Game over. Score ${world.state.score}. Best ${best}.`);
+    if (world.state.won) {
+      audio.win();
+      announce(`Escaped! Score ${Math.floor(world.state.score)}. Best ${Math.floor(best)}.`);
+    } else {
+      audio.caught();
+      announce(`Caught. Score ${Math.floor(world.state.score)}. Best ${Math.floor(best)}.`);
+    }
   }
 
   function handleActions() {
@@ -90,35 +141,70 @@ function runGame() {
       screen = SCREEN_PLAY;
       announce('Playing.');
     }
+    return actions;
   }
 
-  function step() {
+  function step(actions) {
     if (screen === SCREEN_TITLE) {
-      world.step(STEP, 0, true);
+      world.step(STEP, { direction: 0, jump: false, duck: false }, true);
       return;
     }
-    const events = world.step(STEP, input.direction(), false);
-    if (events & EVENT_OVER) endGame();
-    else if (events & EVENT_HIT) announce(world.state.lives === 1 ? 'Hit. 1 life left.' : `Hit. ${world.state.lives} lives left.`);
+    const move = {
+      direction: input.direction(),
+      jump: Boolean(actions & ACTION_JUMP),
+      duck: Boolean(actions & ACTION_DUCK) || input.duckHeld(),
+    };
+    if (move.jump) audio.jump();
+    const events = world.step(STEP, move, false);
+    if (events & EVENT_HIT) {
+      audio.hit();
+      renderer.shake(0.9);
+      announce(world.state.lives === 1 ? 'Hit. 1 life left.' : `Hit. ${world.state.lives} lives left.`);
+    }
+    if (events & EVENT_CORN) audio.corn();
+    if (events & EVENT_PIE) audio.pie();
+    if (events & EVENT_LUNGE) audio.lunge();
+    if (events & EVENT_LAND) audio.land();
+    if (events & EVENT_WIN) endGame();
+    else if (events & EVENT_OVER) endGame();
   }
 
   function frame(now) {
     requestAnimationFrame(frame);
     accumulator += Math.min((now - last) / 1000, MAX_FRAME);
     last = now;
-    handleActions();
+    const actions = handleActions();
     if (screen === SCREEN_TITLE || screen === SCREEN_PLAY) {
       while (accumulator >= STEP && (screen === SCREEN_TITLE || screen === SCREEN_PLAY)) {
-        step();
+        step(actions);
         accumulator -= STEP;
       }
     } else {
       accumulator = 0;
     }
-    renderer.draw(world.state, screen, best);
+    audio.setWind(screen === SCREEN_PLAY ? world.state.speed / 23 : 0);
+    renderer.draw(world.state, screen, best, world.goals(), now / 1000);
   }
 
-  // Leaving the tab pauses a running game rather than letting knives fall unseen.
+  // Wire the on-screen buttons.
+  const wire = (id, fn) => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('click', (event) => {
+      event.stopPropagation();
+      audio.unlock();
+      fn();
+    });
+  };
+  wire('btn-start', startGame);
+  wire('btn-resume', () => { screen = SCREEN_PLAY; announce('Playing.'); });
+  wire('btn-restart', startGame);
+  wire('btn-restart-pause', startGame);
+  wire('btn-left', () => input.queueLane(-1));
+  wire('btn-right', () => input.queueLane(1));
+  wire('btn-jump', () => input.queueJump());
+  wire('btn-duck', () => input.queueDuck());
+
+  // Leaving the tab pauses a running game rather than letting the farmer catch the turkey unseen.
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && screen === SCREEN_PLAY) {
       screen = SCREEN_PAUSED;
@@ -126,9 +212,10 @@ function runGame() {
     }
   });
 
-  announce('Turkey Dodge. Press Space or click to start.');
+  announce('Turkey Escape 3D. Press Space or click to start.');
   requestAnimationFrame(frame);
 }
 
 if (shot) runShot(shot);
+else if (selftest) runSelftest();
 else runGame();
