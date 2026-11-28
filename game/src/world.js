@@ -248,7 +248,30 @@ export function createWorld(random) {
     'You can run, but you cannot hide from the oven!',
   ];
   function farmerQuip() {
-    return FARMER_QUIPS[intBelow(random, FARMER_QUIPS.length)];
+    // Cosmetic only: Math.random, so picking a line never touches the gameplay
+    // random stream (which would change the hazard pattern).
+    return FARMER_QUIPS[intBelow(Math.random, FARMER_QUIPS.length)];
+  }
+
+  /** Dust puffs behind the turkey: cosmetic, so they use Math.random too. */
+  function dust(x, y, z) {
+    for (let n = 0; n < 2; n += 1) {
+      const p = freeParticle();
+      if (!p) return;
+      p.active = true;
+      p.x = x;
+      p.y = y;
+      p.z = z;
+      const angle = Math.random() * Math.PI * 2;
+      const up = Math.random() * 0.8;
+      p.vx = Math.cos(angle) * 0.8 * (0.4 + Math.random() * 0.6);
+      p.vy = up;
+      p.vz = Math.sin(angle) * 0.8 * (0.4 + Math.random() * 0.6) + state.speed * 0.3;
+      p.maxLife = 0.5 + Math.random() * 0.5;
+      p.life = p.maxLife;
+      p.color = 0xc9a86a;
+      p.size = 0.12 + Math.random() * 0.22;
+    }
   }
 
   /** A fresh contextual tip for the message bar, from the situation right now. */
@@ -446,7 +469,7 @@ export function createWorld(random) {
       state.dustTimer -= dt;
       if (state.dustTimer <= 0) {
         state.dustTimer = 0.12;
-        burst(state.x, 0.15, turkeyZ() + 0.6, 0xc9a86a, 2, 0.8);
+        dust(state.x, 0.15, turkeyZ() + 0.6);
       }
     }
     // Refresh the message bar from the situation every couple of seconds.
