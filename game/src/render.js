@@ -37,17 +37,18 @@ function cylinder(rt, rb, h, material, segments = 10) {
   return new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, segments), material);
 }
 
-/** A grass-and-dirt ground texture drawn once on a canvas: no image files. */
+/** A grass-and-dirt ground texture drawn once on a canvas: no image files.
+ *  Autumn gold grass with fallen-leaf speckles (orange, red, gold). */
 function groundTexture() {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 256;
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#7aa854';
+  ctx.fillStyle = '#a8873f';
   ctx.fillRect(0, 0, 256, 256);
-  // Grass speckles.
+  // Autumn grass speckles and fallen leaves.
   for (let i = 0; i < 900; i += 1) {
-    ctx.fillStyle = ['#6b9a44', '#8ab860', '#74a854', '#96c06a'][i % 4];
+    ctx.fillStyle = ['#8a6a2a', '#b8862f', '#c96a2a', '#a83a1e', '#d9a03a'][i % 5];
     ctx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
   }
   // The dirt track down the middle (the lanes live here).
@@ -355,9 +356,13 @@ function buildPie() {
   return group;
 }
 
-function buildTree() {
+/** An autumn tree: orange, red, gold or olive foliage (the Freedom Forest wall
+ *  passes its own green). Colours are picked with Math.random at build time,
+ *  so they never touch the gameplay random stream. */
+const AUTUMN_LEAVES = [0xd2691e, 0xb8321e, 0xe8a020, 0x7a8a2a];
+function buildTree(leafColor) {
   const trunk = lambert(0x6b4a2a);
-  const leaves = lambert(0x3d6b2f);
+  const leaves = lambert(leafColor ?? AUTUMN_LEAVES[Math.floor(Math.random() * AUTUMN_LEAVES.length)]);
   const group = new THREE.Group();
   const trunkMesh = cylinder(0.18, 0.26, 1.6, trunk, 8);
   trunkMesh.position.y = 0.8;
@@ -368,6 +373,65 @@ function buildTree() {
   const c2 = cone(1.1, 2.0, leaves);
   c2.position.y = 4.0;
   group.add(c2);
+  return group;
+}
+
+/** A cornucopia (horn of plenty): a golden horn with pumpkins, apples and corn
+ *  spilling out — Thanksgiving set dressing by the track. */
+function buildCornucopia() {
+  const horn = lambert(0xd98a2b);
+  const pumpkin = lambert(0xe8762b);
+  const apple = lambert(0xc0392b);
+  const corn = lambert(0xf2c94c);
+  const group = new THREE.Group();
+  const coneMesh = cone(0.55, 1.6, horn);
+  coneMesh.rotation.z = Math.PI / 2.3;
+  coneMesh.position.set(0.2, 0.45, 0);
+  group.add(coneMesh);
+  const fruit = [
+    [0.5, 0.3, 0.3, pumpkin, 0.22],
+    [0.75, 0.25, -0.2, apple, 0.18],
+    [0.95, 0.22, 0.25, corn, 0.16],
+    [1.15, 0.2, -0.05, pumpkin, 0.2],
+    [0.6, 0.3, -0.35, apple, 0.16],
+  ];
+  for (const [x, y, z, mat, r] of fruit) {
+    const piece = sphere(r, mat);
+    piece.position.set(x, y, z);
+    group.add(piece);
+  }
+  return group;
+}
+
+/** A roast turkey on a platter beside the Freedom Forest sign: the dinner the
+ *  turkey just escaped, waiting at the finish line. */
+function buildRoastPlatter() {
+  const group = new THREE.Group();
+  const platter = cylinder(0.9, 0.7, 0.12, lambert(0xf5f0e6), 16);
+  platter.position.y = 0.85;
+  group.add(platter);
+  const table = box(2.2, 0.08, 1.4, lambert(0x6b4a2a));
+  table.position.y = 0.75;
+  group.add(table);
+  for (const x of [-1.0, 1.0]) {
+    for (const z of [-0.6, 0.6]) {
+      const leg = box(0.1, 0.75, 0.1, lambert(0x5a3a28));
+      leg.position.set(x, 0.38, z);
+      group.add(leg);
+    }
+  }
+  const roast = sphere(0.55, lambert(0x8a5a2e), 1, 0.75, 1.2);
+  roast.position.y = 1.15;
+  group.add(roast);
+  for (const s of [-1, 1]) {
+    const drum = cylinder(0.06, 0.06, 0.4, lambert(0xe8dcc0), 6);
+    drum.rotation.z = s * 0.9;
+    drum.position.set(s * 0.45, 1.2, -0.5);
+    group.add(drum);
+    const meat = sphere(0.12, lambert(0x8a5a2e));
+    meat.position.set(s * 0.62, 1.32, -0.5);
+    group.add(meat);
+  }
   return group;
 }
 
@@ -575,6 +639,31 @@ export function createRenderer(canvas) {
     scene.add(crow);
     scarecrows.push(crow);
   }
+  // Cornucopias (horns of plenty) by the track, recycling ahead.
+  const cornucopias = [];
+  for (let i = 0; i < 6; i += 1) {
+    const horn = buildCornucopia();
+    const side = i % 2 === 0 ? -1 : 1;
+    horn.position.set(side * 6.8, 0, -40 - i * 36);
+    horn.rotation.y = side * 0.5;
+    scene.add(horn);
+    cornucopias.push(horn);
+  }
+  // Falling autumn leaves drifting down around the turkey. Cosmetic only —
+  // Math.random, never the gameplay random stream.
+  const leafColors = [0xd2691e, 0xb8321e, 0xe8a020, 0xc96a2a];
+  const leaves = [];
+  for (let i = 0; i < 36; i += 1) {
+    const leaf = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.22, 0.16),
+      new THREE.MeshLambertMaterial({ color: leafColors[i % leafColors.length], side: THREE.DoubleSide }),
+    );
+    leaf.position.set((Math.random() - 0.5) * 24, 1 + Math.random() * 6, -Math.random() * 70);
+    leaf.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI);
+    leaf.userData.phase = Math.random() * Math.PI * 2;
+    scene.add(leaf);
+    leaves.push(leaf);
+  }
   // A windmill on the horizon that the turkey runs past.
   const windmill = buildWindmill();
   windmill.position.set(26, 0, -340);
@@ -589,8 +678,7 @@ export function createRenderer(canvas) {
   scene.add(barn2);
   const forestMat = lambert(0x2d5a24);
   for (let i = 0; i < 24; i += 1) {
-    const tree = buildTree();
-    tree.material = forestMat;
+    const tree = buildTree(0x2d5a24);
     tree.position.set(-34 + i * 3, 0, -1002 - (i % 2) * 6);
     tree.scale.setScalar(1.6);
     scene.add(tree);
@@ -621,6 +709,11 @@ export function createRenderer(canvas) {
   const signPostR = box(0.3, 3.2, 0.3, lambert(0x5a3a28));
   signPostR.position.set(3, 1.6, -996);
   scene.add(signPostR);
+  // The roast turkey on a platter beside the sign: the dinner it escaped.
+  const roastPlatter = buildRoastPlatter();
+  roastPlatter.position.set(6.5, 0, -992);
+  roastPlatter.rotation.y = -0.4;
+  scene.add(roastPlatter);
 
   const turkey = buildTurkey();
   scene.add(turkey);
@@ -1027,6 +1120,19 @@ export function createRenderer(canvas) {
     recycle(clouds, turkeyZ, 300, false);
     for (const cloud of clouds) cloud.position.x += 0.01;
     recycle(scarecrows, turkeyZ, RECYCLE_SPAN, false);
+    recycle(cornucopias, turkeyZ, RECYCLE_SPAN, false);
+    // Falling leaves drift down and sway, recycling ahead of the turkey.
+    for (const leaf of leaves) {
+      leaf.position.y -= 0.014;
+      leaf.position.x += Math.sin(time * 1.4 + leaf.userData.phase) * 0.012;
+      leaf.rotation.z += 0.02;
+      if (leaf.position.y < 0.1) leaf.position.y = 6 + Math.random() * 2;
+      if (leaf.position.z > turkeyZ + 12) {
+        leaf.position.z -= 80;
+        leaf.position.x = (Math.random() - 0.5) * 24;
+        leaf.position.y = 5 + Math.random() * 3;
+      }
+    }
     windmill.userData.blades.rotation.z += 0.02;
 
     updateHud(state, screen, best, goals);

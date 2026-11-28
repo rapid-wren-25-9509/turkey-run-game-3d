@@ -47,8 +47,8 @@ export const POINTS = {
 };
 
 export const STAGES = [
-  { name: 'FARMYARD', from: 0, to: 300, sky: 0x8fc0e8, fog: 0xa8c8e0, ground: 0x6f9e4a, track: 0x9a7b4f },
-  { name: 'BARNYARD', from: 300, to: 650, sky: 0xf2b879, fog: 0xe8a86a, ground: 0x7d9b4a, track: 0x8a6f42 },
+  { name: 'FARMYARD', from: 0, to: 300, sky: 0xe8b878, fog: 0xe8c890, ground: 0x8a7a3a, track: 0x9a7b4f },
+  { name: 'BARNYARD', from: 300, to: 650, sky: 0xe89a5a, fog: 0xe89a5a, ground: 0x8a7a3a, track: 0x8a6f42 },
   { name: 'KITCHEN RUN', from: 650, to: 1000, sky: 0xd96a4a, fog: 0xc96a4a, ground: 0x8a7a4a, track: 0x7a5238 },
   { name: 'FREEDOM FOREST', from: 1000, to: Infinity, sky: 0x7fae6a, fog: 0x8fb573, ground: 0x4a7d3a, track: 0x6b5238 },
 ];
