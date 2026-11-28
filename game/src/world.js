@@ -24,6 +24,8 @@ export const EVENT_LAND = 128;
 
 const POOL_SIZE = 96;
 const PARTICLE_CAP = 320;
+const LOG_CAP = 8; // the run log keeps the last 8 recorded events
+const CHASE_CAP = 240; // chase samples: one per 0.5 s covers a 120 s run
 
 function isHazard(kind) {
   return kind === KIND_OVEN || kind === KIND_KNIFE_LOW || kind === KIND_KNIFE_HIGH;
@@ -37,6 +39,11 @@ export function createWorld(random) {
   const particles = [];
   for (let index = 0; index < PARTICLE_CAP; index += 1) {
     particles.push({ active: false, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 0, maxLife: 1, color: 0xffffff, size: 0.2 });
+  }
+  // Pre-allocated run-log slots, so recording never allocates mid-run.
+  const logSlots = [];
+  for (let index = 0; index < LOG_CAP; index += 1) {
+    logSlots.push({ t: 0, dist: 0, text: '' });
   }
   const state = {
     entities,
@@ -73,6 +80,14 @@ export function createWorld(random) {
     messageTimer: 0,
     speaker: 'TIP', // who the dialogue bar speaks for: TIP (a hint) or FARMER (a quip)
     bestCombo: 0, // the run's highest combo, for the tricks panel
+    closeCalls: 0, // farmer lunges survived: the run's narrow escapes
+    newBest: false, // set by the caller when this run beats the stored best
+    logCount: 0, // run-log entries recorded, into the logSlots ring
+    logSlots, // pre-allocated run-log slots { t, dist, text }
+    chaseCount: 0, // chase samples recorded, one per 0.5 s of a real run
+    chaseNext: 0.5, // elapsed time of the next chase sample
+    chaseDist: new Float32Array(CHASE_CAP), // turkey distance per chase sample
+    chaseGap: new Float32Array(CHASE_CAP), // farmer gap per chase sample
     dustTimer: 0, // counts down to the next dust puff behind the turkey
   };
 
@@ -121,6 +136,11 @@ export function createWorld(random) {
     state.messageTimer = 0;
     state.speaker = 'TIP';
     state.bestCombo = 0;
+    state.closeCalls = 0;
+    state.newBest = false;
+    state.logCount = 0;
+    state.chaseCount = 0;
+    state.chaseNext = 0.5;
     state.dustTimer = 0;
   }
 
@@ -232,6 +252,15 @@ export function createWorld(random) {
     state.calloutUntil = state.elapsed + 1.4;
   }
 
+  /** Record one run-log entry in the ring (the last LOG_CAP events). No gameplay effect. */
+  function logEvent(text) {
+    const slot = state.logSlots[state.logCount % LOG_CAP];
+    slot.t = state.elapsed;
+    slot.dist = Math.floor(state.distance);
+    slot.text = text;
+    state.logCount += 1;
+  }
+
   /** Grow the combo streak (capped so the HUD never reads like a bug). */
   function bumpCombo() {
     state.combo = Math.min(9, state.combo + 1);
@@ -296,8 +325,13 @@ export function createWorld(random) {
     return 'Run, turkey, run!';
   }
 
-  function hit() {
+  function hit(kind) {
     state.lives -= 1;
+    logEvent(kind === KIND_OVEN
+      ? 'Lost a life to a glowing oven'
+      : kind === KIND_KNIFE_LOW
+        ? 'Lost a life to a low carving knife'
+        : 'Lost a life to a high carving knife');
     state.combo = 0;
     state.comboTimer = 0;
     state.invulnerable = PLAYER.invulnerable;
@@ -329,7 +363,21 @@ export function createWorld(random) {
     state.speed = Math.min(SPEED.max, SPEED.base + state.distance * SPEED.rampPerMetre);
     state.distance += state.speed * dt;
     if (!harmless) state.score += state.speed * dt * POINTS.perMetre;
+    const prevStage = state.stageIndex;
     state.stageIndex = stageFor(state.distance);
+    // Record the run's story: stage arrivals (the forest arrival is the win line, logged below).
+    if (!harmless && state.stageIndex !== prevStage && state.stageIndex < STAGES.length - 1) {
+      logEvent(`Reached ${STAGES[state.stageIndex].name}`);
+    }
+    // Chase samples for the end screen's graph: one per half second of a real run.
+    if (!harmless && state.chaseCount < CHASE_CAP) {
+      while (state.elapsed >= state.chaseNext && state.chaseCount < CHASE_CAP) {
+        state.chaseDist[state.chaseCount] = state.distance;
+        state.chaseGap[state.chaseCount] = state.farmerGap;
+        state.chaseCount += 1;
+        state.chaseNext += 0.5;
+      }
+    }
 
     // Lane steering with a short cooldown so one press moves one lane.
     state.laneCooldown = Math.max(0, state.laneCooldown - dt);
@@ -375,6 +423,8 @@ export function createWorld(random) {
       state.farmerGap = Math.min(FARMER.maxGap, state.farmerGap + FARMER.recoverPerSecond * dt);
       if (state.farmerGap < FARMER.lungeGap && !state.lungeWarned) {
         state.lungeWarned = true;
+        state.closeCalls += 1;
+        logEvent('Close call! The farmer lunged');
         showCallout('FARMER LUNGE!');
         state.speaker = 'FARMER';
         state.messageTimer = 2.5;
@@ -385,6 +435,7 @@ export function createWorld(random) {
       if (state.farmerGap <= FARMER.catchGap) {
         state.over = true;
         state.won = false;
+        logEvent('Caught by the farmer');
         state.message = 'The farmer caught the turkey.';
         return EVENT_OVER;
       }
@@ -431,7 +482,10 @@ export function createWorld(random) {
         state.score += POINTS.pie;
         bumpCombo();
         state.pieCollected += 1;
-        if (state.lives < LIVES) state.lives += 1;
+        if (state.lives < LIVES) {
+          state.lives += 1;
+          logEvent('Pumpkin pie! +1 life');
+        }
         burst(LANES[entity.lane], 1.0, entity.z, 0xe8762b, 22, 3.0);
         showCallout('PIE! +1 LIFE');
         events |= EVENT_PIE;
@@ -444,7 +498,7 @@ export function createWorld(random) {
             : false;
         if (!clears) {
           entity.active = false;
-          hit();
+          hit(entity.kind);
           events |= EVENT_HIT;
           if (state.over) {
             events |= EVENT_OVER;
@@ -458,6 +512,7 @@ export function createWorld(random) {
     if (!harmless && state.distance >= WIN_DISTANCE) {
       state.over = true;
       state.won = true;
+      logEvent('Escaped into Freedom Forest!');
       showCallout('ESCAPED!');
       state.message = 'The turkey reached Freedom Forest!';
       events |= EVENT_WIN;
@@ -515,6 +570,15 @@ export function createWorld(random) {
     ];
   }
 
+  /** The run log in chronological order: the last LOG_CAP recorded events. Called only for the end screen. */
+  function runLog() {
+    const kept = Math.min(LOG_CAP, state.logCount);
+    const start = state.logCount > LOG_CAP ? state.logCount % LOG_CAP : 0;
+    const out = [];
+    for (let i = 0; i < kept; i += 1) out.push(state.logSlots[(start + i) % LOG_CAP]);
+    return out;
+  }
+
   reset();
-  return { state, reset, step, burst, placeEntity, goals, turkeyZ };
+  return { state, reset, step, burst, placeEntity, goals, runLog, turkeyZ };
 }
